@@ -6,8 +6,9 @@ For FLUX.2 the token stride is 2 x the VAE downsample factor (confirm in phase 1
 
 Structure: one stem per input buffer -> concatenate -> fused trunk of strided residual blocks down to the
 token stride -> refinement -> zero-initialized 1x1 projection to d_model (so a fresh model leaves the
-frozen backbone's output unchanged). Widths are configurable; phase 4 tunes them to the paper's
-parameter counts (~4.80 M geometry, ~4.82 M appearance) for the real d_model.
+frozen backbone's output unchanged). The default widths (stems 32/64, trunk 96/280) were chosen in phase 4:
+at d_model 3072 they give 4,795,008 (geometry) and 4,821,312 (appearance) parameters, the paper's 4.80 M and
+4.82 M. The 1x1 projection 280 -> 3072 is about 18 % of each encoder.
 """
 
 from __future__ import annotations
@@ -17,6 +18,9 @@ from collections.abc import Mapping, Sequence
 
 import torch
 from torch import nn
+
+TRUNK_WIDTHS = (96, 280)
+PARAM_TARGETS = {"geometry": 4_800_000, "appearance": 4_820_000}  # paper §2.1-2.2, at d_model 3072
 
 
 def to_tokens(grid: torch.Tensor) -> torch.Tensor:
@@ -59,7 +63,7 @@ class ConditionEncoder(nn.Module):
         d_model: int,
         token_stride: int = 16,
         stem_widths: Sequence[int] = (32, 64),
-        trunk_widths: Sequence[int] = (128, 256),
+        trunk_widths: Sequence[int] = TRUNK_WIDTHS,
         buffer_dropout: float = 0.1,
         feature_dropout: float = 0.1,
     ):

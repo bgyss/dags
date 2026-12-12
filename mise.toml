@@ -70,9 +70,21 @@ run = "nix develop path:. --command .venv/bin/python -m dags.stabilizer.train_st
 description = "Freeze the stabilizer and write R for every bundle into relit_cache/"
 run = "nix develop path:. --command .venv/bin/python -m dags.stabilizer.train_stabilizer cache data/bundles/fireplace_room_slow data/bundles/living_room_slow data/bundles/breakfast_room_slow_8k data/bundles/proc_slow"
 
+[tasks.cache-prompt]
+description = "Encode the static prompt once with Qwen3 and save cache/prompt_embeds.pt"
+run = "nix develop path:. --command .venv/bin/python -m dags.backbone.prompt"
+
+[tasks.cache-latents]
+description = "Encode GT, R and albedo of every bundle with the FLUX.2 VAE into latents/ (needs relit_cache/)"
+run = "nix develop path:. --command .venv/bin/python -m dags.data.latents data/bundles/proc_slow data/bundles/breakfast_room_slow_8k data/bundles/living_room_slow data/bundles/fireplace_room_slow"
+
 [tasks.train]
-description = "Train the geometry/appearance encoders against the frozen backbone (phases 4-5)"
-run = "echo 'train: not implemented until phase 4' >&2; exit 1"
+description = "Train encoders + scales on the frozen backbone: mise run train -- configs/train_noise.yaml [--set k=v ...]"
+run = "nix develop path:. --command .venv/bin/python -m dags.train"
+
+[tasks.overfit-mock]
+description = "Phase 4 local go/no-go: overfit 4 frames on the mock backbone (loss should fall ~10x)"
+run = "nix develop path:. --command .venv/bin/python -m dags.train configs/train_mock_overfit.yaml"
 
 [tasks.eval]
 description = "Evaluate checkpoints and baselines (phases 6-8)"

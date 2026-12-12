@@ -92,6 +92,19 @@ def test_encoders_at_real_width_are_token_aligned():
     assert app.proj.out_channels == d
 
 
+def test_encoder_param_counts_match_paper():
+    from dags.encoders import PARAM_TARGETS
+
+    d = flux2.facts()["transformer"]["d_model"]
+    with torch.device("meta"):
+        counts = {
+            "geometry": sum(p.numel() for p in GeometryEncoder(d).parameters()),
+            "appearance": sum(p.numel() for p in AppearanceEncoder(d).parameters()),
+        }
+    for k, n in counts.items():
+        assert round(n / 1e6, 2) == PARAM_TARGETS[k] / 1e6, (k, n)
+
+
 def test_latent_helpers_match_pipeline():
     from diffusers import AutoencoderKLFlux2
     from diffusers.pipelines.flux2.pipeline_flux2_klein import Flux2KleinPipeline as P

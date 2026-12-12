@@ -207,6 +207,10 @@ matters, because points that move every frame cause flicker.
 - **Mock backbone for tests:** a 25-block toy MMDiT (d=64) with the same block interface, so hook placement,
   slicing, the frozen/trainable split and the zero-init identity (output equals the frozen output at step 0)
   can be unit-tested on CPU.
+- **Learned in phase 4:** for *training* checks the mock must be steerable. A random frozen mock with large
+  timestep modulation and a LayerNorm → random projection cannot be driven to velocity targets by any
+  residual. The mock now uses a small adaLN init and an orthogonal output projection (gain 2), and overfit
+  tests use dim ≥ 128 (the latent channel count).
 
 ### 4.6 Text conditioning [paper: static prompt]
 - Use one fixed prompt [choice: e.g. `"a photorealistic path-traced render of an interior scene"`]. Encode it

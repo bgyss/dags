@@ -8,8 +8,8 @@ Tracks phases from [`reimplementation-plan.md`](reimplementation-plan.md) §5 an
 | 0 Scaffolding | ✅ | `mise run check` → ruff clean; `27 passed` (10 of them against the real diffusers `Flux2Transformer2DModel` code, tiny random config) | `nrkkqspq` |
 | 1 Backbone facts | ✅ | `mise run check` → `33 passed` (25 blocks confirmed from the HF config, meta forward of the full 4B model with injection); `mise run smoke-t2i` → coherent 512² image, VAE round trip 38.61 dB, 4.86 s/step on M1 Max (MPS, bf16, CFG) | `rpmvtyyl`, `oktrlvsn` |
 | 2 Data | ✅ (Vork 🟡) | `mise run check-bundle -- <bundle> --vae` → warp check passes on all 4 bundles: 38.85 / 39.88 / 39.10 / 38.69 dB (bar 35), motion vs camera EPE ≤ 0.0012 px; VAE round trip on tonemapped GT 38.8–42.0 dB (bar 30). Vork producer not built (no binary) | `xtypqnup`, `yvzxyosp`, `ntuunwrv` |
-| 3 Stabilizer + facets | ✅ | `mise run train-stabilizer` (4000 steps, 8.4 min on M1 Max) → `mise run eval-stabilizer`: on the held-out fireplace room E_warp(R) 0.518 vs 0.723 for facets(blur(I1)); history cuts tLP(R) by 59 % (0.0075 → 0.0031); mean cut over 4 bundles 50 % (target ≈40 %). U-Net 287,127 params | see log |
-| 4 Encoders, noise source | ⬜ | — | — |
+| 3 Stabilizer + facets | ✅ | `mise run train-stabilizer` (4000 steps, 8.4 min on M1 Max) → `mise run eval-stabilizer`: on the held-out fireplace room E_warp(R) 0.518 vs 0.723 for facets(blur(I1)); history cuts tLP(R) by 59 % (0.0075 → 0.0031); mean cut over 4 bundles 50 % (target ≈40 %). U-Net 287,127 params | `ruzxooyk` |
+| 4 Encoders, noise source | 🟡 blocked on GPU (local ✅) | Encoders 4,795,008 / 4,821,312 params (paper 4.80 / 4.82 M, asserted). `mise run overfit-mock` → loss 5.657 → 0.0199 (284×, bar ≈10×). Real FLUX.2 backbone trains on M1 Max at 9.2 s/step (batch 1, 512², 11 GB); held-out eval runs end to end. The full run needs a remote GPU and more data | see log |
 | 5 Relit source | ⬜ | — | — |
 | 6 Temporal guidance | ⬜ | — | — |
 | 7 Baselines + Table 2 | ⬜ | — | — |
@@ -237,3 +237,68 @@ living; **fireplace is held out**. E_warp ×10³ on tonemapped [0, 1] output.
 
 **Next:** phase 4 (geometry/appearance encoders with a noise source). The appearance encoder reads R from
 `relit_cache/`.
+
+### 2026-12-12: phase 4 (encoders with a noise source)
+
+**Built**
+- `dags/encoders.py`: default trunk widths set to (96, 280), giving **4,795,008** (geometry) and **4,821,312**
+  (appearance) parameters at d_model 3072. Both round to the paper's 4.80 / 4.82 M, and
+  `test_encoder_param_counts_match_paper` checks this. The extra stem accounts for the 26 k difference.
+- `dags/flow.py`: σ sampling (logit-normal or uniform, optional exponential shift), sources (`noise`, `relit`,
+  `albedo`, optional jitter τ), `interpolate`, the `Steered` model (frozen transformer, two encoders, 50 scales,
+  cached prompt), `flow_loss` and the Euler sampler.
+- `dags/backbone/prompt.py`: encodes the static prompt once with Qwen3 into `cache/prompt_embeds.pt`
+  ((1, 512, 7680) bf16, 7.9 MB). The text encoder never loads during training.
+- `dags/data/latents.py`: caches `z_gt`, `z_relit` and `z_albedo` for each frame (44 frames in 34 s, 67 MB,
+  in `latents/`). `dags/data/dataset.py` builds model-ready buffers plus R from `relit_cache/`.
+- `dags/train.py`: YAML config with `--set` overrides; AdamW (encoders 1e-4 with weight decay, scales 1e-3
+  without); EMA of all trainables; bf16 autocast; gradient checkpointing (backward runs inside the
+  conditioning context); auto-resume from `<out>/last.pt`; periodic held-out Euler evaluation at 2/4/8 steps
+  with VAE decode and PSNR, alongside the raw 1-spp PSNR.
+- Configs: `configs/train_noise.yaml` (the real run) and `configs/train_mock_overfit.yaml` (local
+  go/no-go). Mise tasks: `cache-prompt`, `cache-latents`, `train`, `overfit-mock`.
+- Tests: `tests/test_flow.py`, 13 tests. They cover the σ and source maths, interpolation endpoints, Euler
+  landing exactly on the target with the exact velocity, that only encoders and scales train, that zero-init
+  equals the frozen backbone, that gradients reach only trainables under checkpointing, an overfit train step,
+  the EMA round trip and checkpoint resume.
+
+**The mock backbone needed two fixes before it could be steered at all.** At first the overfit loss did not move,
+even when free per-token residuals were optimized directly. There were two causes:
+1. The timestep went in as `Linear(σ·1000)`, so the modulation was in the hundreds and the gradient norm about
+   4e5. Now σ goes in directly and the modulation init is small (std 0.02).
+2. A random `proj_out` after LayerNorm capped the output std at about 0.6, while velocity targets have std
+   about 1.4. Now it is orthogonal with gain 2.
+
+After both fixes, with dim ≥ 128, free residuals reach zero loss. Neither fix changes the interface the
+injection tests check. The real FLUX.2 has neither problem, since it is pretrained.
+
+**Results**
+- `mise run overfit-mock` (4 frames, fixed noise and σ per frame, 600 steps, 6 min): loss **5.657 → 0.0199
+  (284×)**. ✅ local go/no-go.
+- Real backbone on M1 Max (MPS, bf16, checkpointing, 512², batch 1): **9.2 s/step, 11.0 GB**. Loss is finite
+  and the scales move.
+- Held-out evaluation, untrained (step 1, fireplace room): Euler 2 steps gives 7.8 dB and 4 steps 7.4 dB. The
+  raw 1-spp scores 14.5 dB. This only shows the path works: with zero-init encoders the model is the
+  unconditioned prior.
+
+**Why 🟡 (blocked on GPU)**
+- The configured run (40k steps at batch 8) is about 320k sample-steps. At 9.2 s per sample locally that is
+  about 34 days.
+- Data is also too small: 32 training frames from 3 scenes. The plan targets 20–30k frames (Infinigen plus
+  more Cycles sequences).
+
+**Remote run instructions**
+1. On a CUDA box (one 80 GB GPU should fit batch 8 at 512² with checkpointing; estimated, not measured), run
+   `uv sync --extra backbone`.
+2. Render data: `mise run render` for more seeds and motions per scene, and the Infinigen driver
+   (`python -m dags.data.infinigen --run ...`).
+3. Freeze the stabilizer and cache R: `mise run train-stabilizer`, then `mise run cache-relit` over every
+   bundle.
+4. `mise run cache-prompt`, then `python -m dags.data.latents <all bundles>`.
+5. `mise run train -- configs/train_noise.yaml --set train_bundles=[...] eval_bundles=[...]`. The run resumes
+   on restart, logs to `runs/train_noise/log.json`, and evaluates held-out PSNR every 2000 steps.
+6. ✅ when held-out PSNR clearly beats raw 1-spp (14.5 dB on fireplace) and OIDN (phase 7 baseline), and the
+   decoded outputs visibly follow the G-buffers.
+
+**Next:** phase 5 (relit source). The code path is already in place (`source: relit`, `z_relit` cached, linear σ
+schedule at sampling). It needs the same remote run with `source: relit`.

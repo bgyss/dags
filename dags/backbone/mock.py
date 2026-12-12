@@ -35,6 +35,10 @@ class _Mod(nn.Module):
         super().__init__()
         self.n_sets = n_sets
         self.lin = nn.Linear(dim, dim * 3 * n_sets)
+        # Small init keeps shift/scale/gate O(0.1), like a trained adaLN; large random modulation makes the
+        # frozen mock badly conditioned (gradient norms ~1e5) and impossible to steer.
+        nn.init.normal_(self.lin.weight, std=0.02)
+        nn.init.zeros_(self.lin.bias)
 
     def forward(self, temb: torch.Tensor) -> torch.Tensor:
         return self.lin(nn.functional.silu(temb))[:, None, :]
@@ -139,6 +143,10 @@ class MockFlux2Transformer(nn.Module):
         )
         self.norm_out = nn.LayerNorm(dim)
         self.proj_out = nn.Linear(dim, in_channels, bias=False)
+        # A pretrained flow model outputs velocities of std ~1.4; a random projection after LayerNorm gives
+        # ~0.6 and caps what any conditioning can reach. Orthogonal rows with gain 2 make every output
+        # direction and magnitude reachable when dim >= in_channels.
+        nn.init.orthogonal_(self.proj_out.weight, gain=2.0)
         self.gradient_checkpointing = False
 
     def enable_gradient_checkpointing(self) -> None:
@@ -156,7 +164,7 @@ class MockFlux2Transformer(nn.Module):
         return_dict: bool = True,
     ):
         num_txt_tokens = encoder_hidden_states.shape[1]
-        temb = self.t_embed(timestep.to(hidden_states.dtype).reshape(-1, 1) * 1000)
+        temb = self.t_embed(timestep.to(hidden_states.dtype).reshape(-1, 1))  # σ in [0, 1]
         mod_img = self.double_stream_modulation_img(temb)
         mod_txt = self.double_stream_modulation_txt(temb)
         mod_single = self.single_stream_modulation(temb)

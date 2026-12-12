@@ -1,0 +1,28 @@
+# Local plumbing check (phase 4): overfit 4 frames on the mock backbone with fixed (noise, sigma) per frame.
+# Go/no-go: loss falls by about 10x.
+backbone: mock
+source: noise              # noise | relit | albedo (phase 5 switches to relit)
+source_jitter: 0.0         # tau for the source-jitter ablation (relit/albedo only)
+train_bundles: [data/bundles/proc_slow, data/bundles/breakfast_room_slow_8k, data/bundles/living_room_slow]
+eval_bundles: [data/bundles/fireplace_room_slow]
+latents: latents
+relit_cache: relit_cache
+prompt_cache: cache/prompt_embeds.pt
+steps: 600
+batch: 4
+lr_encoders: 3.0e-4
+lr_scales: 1.0e-3
+weight_decay: 1.0e-2       # encoders only; never on the scales
+ema: 0.999
+bf16: false
+grad_checkpointing: true
+sigma: logit_normal
+sigma_shift_mu: null       # e.g. the base model's empirical mu to bias toward high noise
+grad_clip: 1.0
+log_every: 25
+save_every: 300
+eval_every: 0
+eval_steps: [2, 4, 8]      # Euler steps for held-out sampling
+seed: 0
+out: runs/train_mock_overfit
+overfit_frames: 4          # use only the first N training frames, each with a fixed noise sample and sigma
