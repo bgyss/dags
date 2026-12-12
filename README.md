@@ -19,6 +19,9 @@ FLUX.2-Klein-Base-4B** with under 10 M trainable parameters:
 - [`docs/reimplementation-plan.md`](docs/reimplementation-plan.md): how we will rebuild it (Python for the paper, Rust via PyO3 for performance work, nix + mise for the environment): decisions for
   everything the paper leaves out, data pipeline (Blender Cycles + Infinigen), components, phased milestones
   with go/no-go checks, evaluation protocol and risks
+- [`docs/integration.md`](docs/integration.md): how DAGS plugs into render backends (Blender Cycles, Vork,
+  tet-cage Cycles) and agent-driven shot pipelines through a versioned frame-bundle contract and a
+  `dags finish` CLI
 
 ## Status
 Planning. Implementation follows the phases in the plan.

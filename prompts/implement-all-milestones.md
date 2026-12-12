@@ -8,7 +8,7 @@ tracked in `docs/progress.md`, so re-running the same prompt picks up where the 
 
 ## Goal
 
-Reimplement the DAGS paper (arXiv:2610.02567) in this repository by completing **every phase (0–8)** in
+Reimplement the DAGS paper (arXiv:2610.02567) in this repository by completing **every phase (0–9)** in
 `docs/reimplementation-plan.md` §5, in order. Each phase must pass its go/no-go check with **measured
 evidence** before the next one starts. Finish with tables that reproduce the *trends* of the paper's
 Tables 1 and 2 on our own data.
@@ -21,6 +21,9 @@ Tables 1 and 2 on our own data.
    - **[choice]**: our default; change it only with a recorded reason
    - **[verify]**: confirm against the installed library before relying on it
 3. `docs/paper-notes.md`: what the paper says. Resolve ambiguities using these notes, not memory.
+3b. `docs/integration.md`: the frame-bundle contract, render producers (Cycles, Vork, tet-cage Cycles) and
+    the `dags finish` CLI. All data I/O goes through bundles. Never vendor, patch or wrap Vork; run the
+    user-installed binary (`PATH` or `DAGS_VORK`) as a separate process.
 4. `docs/progress.md`: create it if missing. Find the first phase not marked ✅ and resume there.
 
 ## Binding rules
@@ -91,6 +94,9 @@ Summarized from `docs/reimplementation-plan.md` §5. The plan is the source of t
   Write a loader plus the shared tonemap and normalization (plan §3.3).
 - Start with 2–3 free scenes end to end, then write the scale-up script (Infinigen) without running the
   full render.
+- Output is `dags-frame-bundle` v1: write `schemas/frame-bundle.schema.json`, `dags/data/bundle.py` and the
+  Cycles producer. If `vork` is installed, add the Vork producer and run the warp check on one fixture
+  sequence too; otherwise mark it 🟡.
 - ✅ when the warp check passes: PSNR of `W(GT_{t−1})` vs `GT_t` on valid pixels is >35 dB (proving the
   motion-vector convention), and the VAE round-trip PSNR on tonemapped GT is ≥30 dB (if the VAE fits locally;
   otherwise 🟡).
@@ -132,6 +138,12 @@ Summarized from `docs/reimplementation-plan.md` §5. The plan is the source of t
 - ✅ when `docs/results.md` reports each one, side by side with the paper's numbers, with agreement and
   disagreement stated plainly.
 
+**Phase 9: integration (I1–I4 in `docs/integration.md` §5)**
+- I1 is done during phase 2. I2 adds the `dags finish <bundle>` CLI and the `dags.json` report once phase 6
+  works. I3 adds the tet-cage producer and the "deforming" eval split. I4 is implemented in the shot
+  pipeline's own (private) repo: **stop and ask** before touching any repo other than this one.
+- ✅ when each milestone's go/no-go in `docs/integration.md` passes with recorded evidence.
+
 ## `docs/progress.md` format
 
 ```
@@ -144,6 +156,6 @@ Below the table, add a dated log entry per session: what was done, decisions mad
 
 ## Done when
 
-Phases 0–8 are all ✅ (or 🟡 *blocked on GPU*, with code, tests and remote instructions complete),
+Phases 0–9 are all ✅ (or 🟡 *blocked on GPU*, with code, tests and remote instructions complete),
 `docs/results.md` exists, the test suite passes, and the last segment is committed. End each session with
 a short summary: phases completed, measured results, blockers, and the exact next action.

@@ -97,7 +97,7 @@ the diffusers source) and record them in `configs/backbone.yaml`:
 | Motion | `Vector` pass (4ch: toward previous and next frame; motion blur must be off) [verify sign] | W(·) |
 | Roughness | AOV from the BSDF roughness input | specular-motion score |
 
-Store each frame as an EXR with all layers. Store sequences as `scene/seqXX/frame_####.exr`.
+Write every sequence as a **`dags-frame-bundle` v1** (multi-layer EXR per frame plus `bundle.json` and `camera.json`, with normalized conventions). See [`integration.md`](integration.md) §1.1. The same contract is used by the Vork and tet-cage producers, so every loader in this repo reads bundles only.
 
 ### 3.2 Scenes and motion
 - **Training:** indoor only, matching the paper. Infinigen Indoors (procedural, Blender-native, any number
@@ -121,7 +121,8 @@ Store each frame as an EXR with all layers. Store sequences as `scene/seqXX/fram
 Proposed package layout:
 ```
 dags/
-  data/        blender_render.py, exr_io.py, dataset.py (frames, sequences, cached latents)
+  data/        bundle.py (frame-bundle reader/writer), exr_io.py, dataset.py (frames, sequences, cached latents)
+  producers/   cycles.py (bpy), vork.py (CLI adapter); tetcage.py later (see integration.md)
   warp.py      backward warp, validity mask (depth/normal consistency), specular score
   stabilizer/  unet.py (≈0.28M), recurrent.py, facetize.py, train_stabilizer.py
   encoders.py  GeometryEncoder (≈4.80M), AppearanceEncoder (≈4.82M)
@@ -133,6 +134,7 @@ dags/
   infer.py     streaming inference (stabilizer state + guidance)
 tests/         mock-backbone tests, warp/facet tests, metric tests against known values
 configs/       backbone.yaml, data.yaml, train_*.yaml
+schemas/       frame-bundle.schema.json
 rust/dags-rs/  PyO3 extension: EXR packing, facetization, batch temporal metrics (see §1.1)
 flake.nix      dev shell (python, uv, rust, maturin, openexr, blender); .envrc = `use flake`
 mise.toml      [env] vars + tasks
@@ -253,8 +255,9 @@ encode `zR`; run a few Euler steps with guidance; decode; keep the output and `L
 | 6 | Temporal guidance | `infer.py` with P/G switches | Factorial none/P/G/G+P shows additive `tLP` drops (paper: .0115 → .0053) |
 | 7 | Baselines + Table 2 | OIDN, RGB↔X runs, metric tables | Same inputs, same GT, same exposure-gain protocol |
 | 8 | Ablations + disentanglement | stream ablation, albedo ablation, albedo-source flow, hue and donor sweeps, CKA | Qualitative match to §3.1–3.2 trends |
+| 9 | Integration (I1–I4) | frame-bundle schema, Vork and tet-cage producers, `dags finish` CLI, shot-pipeline finisher | See [`integration.md`](integration.md) §5 |
 
-Phases 2 and 0–1 can run in parallel. Do not start phase 4 until phases 1–3 pass.
+Phases 2 and 0–1 can run in parallel. Do not start phase 4 until phases 1–3 pass. Phase 9's I1 (bundle schema and producers) is built during phase 2. The rest of phase 9 waits for phase 6.
 
 ## 6. Evaluation details (`metrics/`)
 - **Exposure gain [paper, Table 2]:** before reconstruction metrics, scale each output frame by the
