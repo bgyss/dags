@@ -11,6 +11,8 @@ dependencies = [
   "pyyaml>=6.0",
   "openexr>=3.3",
   "jsonschema>=4.20",
+  "scipy>=1.13",
+  "lpips>=0.1.4",
 ]
 
 [project.optional-dependencies]

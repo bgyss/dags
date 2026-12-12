@@ -59,8 +59,16 @@ description = "Contact sheet of one bundle frame: mise run preview -- <bundle> -
 run = "nix develop path:. --command .venv/bin/python -m dags.data.preview"
 
 [tasks.train-stabilizer]
-description = "Train the recurrent lighting stabilizer and cache R (phase 3)"
-run = "echo 'train-stabilizer: not implemented until phase 3' >&2; exit 1"
+description = "Train the recurrent lighting stabilizer (phase 3); defaults to the phase 2 train bundles"
+run = "nix develop path:. --command .venv/bin/python -m dags.stabilizer.train_stabilizer train --train data/bundles/proc_slow data/bundles/breakfast_room_slow_8k data/bundles/living_room_slow --steps 4000 --log-every 250"
+
+[tasks.eval-stabilizer]
+description = "Phase 3 go/no-go: E_warp/tLP of R vs facets(blur(I1)) and R without history"
+run = "nix develop path:. --command .venv/bin/python -m dags.stabilizer.train_stabilizer evaluate --json runs/stabilizer/eval.json data/bundles/fireplace_room_slow data/bundles/living_room_slow data/bundles/breakfast_room_slow_8k data/bundles/proc_slow"
+
+[tasks.cache-relit]
+description = "Freeze the stabilizer and write R for every bundle into relit_cache/"
+run = "nix develop path:. --command .venv/bin/python -m dags.stabilizer.train_stabilizer cache data/bundles/fireplace_room_slow data/bundles/living_room_slow data/bundles/breakfast_room_slow_8k data/bundles/proc_slow"
 
 [tasks.train]
 description = "Train the geometry/appearance encoders against the frozen backbone (phases 4-5)"

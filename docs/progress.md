@@ -8,7 +8,7 @@ Tracks phases from [`reimplementation-plan.md`](reimplementation-plan.md) §5 an
 | 0 Scaffolding | ✅ | `mise run check` → ruff clean; `27 passed` (10 of them against the real diffusers `Flux2Transformer2DModel` code, tiny random config) | `nrkkqspq` |
 | 1 Backbone facts | ✅ | `mise run check` → `33 passed` (25 blocks confirmed from the HF config, meta forward of the full 4B model with injection); `mise run smoke-t2i` → coherent 512² image, VAE round trip 38.61 dB, 4.86 s/step on M1 Max (MPS, bf16, CFG) | `rpmvtyyl`, `oktrlvsn` |
 | 2 Data | ✅ (Vork 🟡) | `mise run check-bundle -- <bundle> --vae` → warp check passes on all 4 bundles: 38.85 / 39.88 / 39.10 / 38.69 dB (bar 35), motion vs camera EPE ≤ 0.0012 px; VAE round trip on tonemapped GT 38.8–42.0 dB (bar 30). Vork producer not built (no binary) | `xtypqnup`, `yvzxyosp`, `ntuunwrv` |
-| 3 Stabilizer + facets | ⬜ | — | — |
+| 3 Stabilizer + facets | ✅ | `mise run train-stabilizer` (4000 steps, 8.4 min on M1 Max) → `mise run eval-stabilizer`: on the held-out fireplace room E_warp(R) 0.518 vs 0.723 for facets(blur(I1)); history cuts tLP(R) by 59 % (0.0075 → 0.0031); mean cut over 4 bundles 50 % (target ≈40 %). U-Net 287,127 params | see log |
 | 4 Encoders, noise source | ⬜ | — | — |
 | 5 Relit source | ⬜ | — | — |
 | 6 Temporal guidance | ⬜ | — | — |
@@ -175,3 +175,65 @@ bundle). The Vork half of integration milestone I1 is 🟡.
 **Next:** phase 3 (stabilizer and facets). It trains on these bundles: `warp.py` already provides the
 warp and validity, and phase 3 adds the specular-motion score. Before training at scale it needs more
 sequences (more seeds and motions per scene), which is cheap for the three 1024-spp scenes.
+
+### 2026-12-12: phase 3 (stabilizer and facets)
+
+**Built**
+- `dags/warp.py`: `frame_validity` (depth reprojection + normals + inside, shared with the phase 2 checks)
+  and `specular_score = (1 − roughness)² · clamp(|motion| / 2 px, 0, 1)`.
+- `dags/stabilizer/unet.py`: 3-level U-Net at widths 16/32/64 plus a 56-wide bottleneck, **287,127
+  parameters** (paper ≈0.28 M; the test asserts ±5 %). Zero-initialized head, so it starts as the identity on
+  the illumination key.
+- `dags/stabilizer/recurrent.py`: demodulate → fixed Gaussian blur (σ = 1.5 px) → log key → U-Net →
+  `L̂_t = L^s + h·σ(g)·(W(L̂_{t−1}) − L^s) + δ`, with `h = v·(1 − s_spec)·inside`. `use_history=False` is the
+  "no P" arm.
+- `dags/stabilizer/facetize.py`: v1 fixed jittered grid (10 px spacing, the same for every frame), one Delaunay
+  triangulation, a pixel→triangle map, then scatter-mean.
+- `dags/stabilizer/train_stabilizer.py`: `train` (8-frame windows, 128² crops, horizontal flips, full BPTT,
+  L1 in log space plus the temporal term, history dropped for 20 % of batches), `evaluate` (the go/no-go) and
+  `cache` (writes R into `relit_cache/<bundle>/NNNNNN.exr`, layers `relit` and `stabilized`).
+- `dags/metrics/temporal.py`: `ewarp` (masked MSE against the warped previous frame, ×10³) and `tlp` (LPIPS
+  AlexNet, unwarped consecutive frames, referenced to GT).
+- New dependencies: scipy (Delaunay) and lpips (pulls in torchvision and downloads the AlexNet weights on
+  first use).
+- Tests: `tests/test_stabilizer.py`, 19 tests covering the parameter count, identity at init, the recurrence
+  algebra, facet coverage, piecewise-constant facets that preserve the mean, the metrics on known cases, and a
+  toy training run that cuts the loss.
+
+**Decisions [choice]**
+- The blur runs on demodulated *linear* radiance before the log. At 1 spp most pixels are 0, so blurring
+  after the log would average log(1e-3) floor values into a biased key.
+- The U-Net also sees the warped history and its weight `h`, not just the current frame. A gate that cannot
+  see the history cannot tell whether the history agrees with the current frame.
+- Albedo ε = 0.02 in demodulation; ratio clamp [1e-3, 1e3].
+
+**Results**: `mise run eval-stabilizer` → `runs/stabilizer/eval.json`. Trained on proc, breakfast (8k) and
+living; **fireplace is held out**. E_warp ×10³ on tonemapped [0, 1] output.
+
+| Bundle | E_warp facets(blur I1) | E_warp R no-hist | E_warp **R** | tLP R no-hist | tLP **R** | tLP cut | facets(GT) tLP floor |
+|---|---|---|---|---|---|---|---|
+| fireplace (held out) | 0.723 | 0.543 | **0.518** | 0.0075 | **0.0031** | **59 %** | 0.0027 |
+| living | 1.089 | 0.468 | **0.422** | 0.0051 | **0.0040** | 22 % | 0.0037 |
+| breakfast 8k | 12.956 | 0.715 | **0.384** | 0.0963 | **0.0036** | 96 % | 0.0062 |
+| procedural | 0.712 | 0.516 | **0.480** | 0.0219 | **0.0169** | 23 % | 0.0171 |
+
+- Both go/no-go conditions hold on every bundle: E_warp(R) is below facets(blur(I1)), and history cuts tLP
+  by 50 % on average (target ≈40 %; the paper's P arm gives 41 %).
+- The cut is smaller on living and procedural because R is already at the **facet floor**. Facetizing the
+  converged GT gives the same tLP (0.0037 and 0.0171), since screen-fixed facets flicker as content moves
+  under them. To get lower, facets have to follow the geometry (v2, edge-aligned points) or the spacing has
+  to shrink.
+- Facets cap PSNR. R scores 23–26 dB against GT, about the same as facets of GT itself (24–26 dB). Before
+  facetization the stabilized radiance scores 27–41 dB. This is by design: R is meant to be a coarse prior.
+- Profiling: facetization takes about 1 ms/frame and EXR reading about 25 ms/frame, so neither is ported
+  to Rust.
+- R cache: 44 frames, 163 MB in `relit_cache/` (gitignored), recording the checkpoint's sha256 prefix.
+
+**Caveats**
+- There is very little training data: 3 bundles of 8–12 frames. Only fireplace is a true held-out number. More
+  seeds and motions per scene, or the Infinigen scale-up, should come before phase 4/5 rely on R.
+- All camera motion is slow; the specular score and validity are untested under fast motion and moving
+  objects.
+
+**Next:** phase 4 (geometry/appearance encoders with a noise source). The appearance encoder reads R from
+`relit_cache/`.

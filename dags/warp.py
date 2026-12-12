@@ -4,7 +4,7 @@ Conventions are the bundle's: motion is `p_t - p_{t-1}` in pixels with +Y down, 
 sampled at `p - motion`. Pixel centres sit at integer + 0.5. Cameras are OpenCV (x right, y down,
 z forward), depth is planar view-z in metres, +inf for background.
 
-Phase 2 uses this for the warp check; phase 3 adds the specular-motion score for the stabilizer.
+Phase 2 uses this for the warp check; the stabilizer (phase 3) uses `frame_validity` and `specular_score`.
 """
 
 from __future__ import annotations
@@ -119,3 +119,34 @@ def warp_depth(depth_prev: torch.Tensor, motion: torch.Tensor) -> tuple[torch.Te
     finite = torch.where(torch.isfinite(depth_prev), depth_prev, torch.full_like(depth_prev, _FAR))
     warped, inside = backward_warp(finite, motion, mode="nearest")
     return torch.where(warped >= _FAR * 0.5, torch.full_like(warped, float("inf")), warped), inside
+
+
+def frame_validity(cur: dict, prev: dict, cam_t, cam_prev, rel_tol: float = 0.02, cos_min: float = 0.9):
+    """History validity for frame t from bundle layers (CHW tensors `depth`, `normal`, `motion`) and
+    the two `Camera`s. Expected previous depth comes from reprojection through the cameras, which is
+    exact for static geometry. Returns (1, H, W) bool."""
+    motion = cur["motion"][None]
+    dprev_w, inside = warp_depth(prev["depth"][None], motion)
+    nprev_w, _ = backward_warp(prev["normal"][None], motion, mode="nearest")
+    _, z_prev = camera_flow(cur["depth"][0], cam_t, cam_prev)
+    r_pc = cam_t.world_to_camera[:3, :3] @ cam_prev.world_to_camera[:3, :3].T
+    return validity(
+        cur["depth"],
+        cur["normal"],
+        dprev_w[0],
+        nprev_w[0],
+        inside[0],
+        expected_prev_depth=z_prev[None],
+        prev_to_cur_rotation=torch.as_tensor(r_pc, dtype=torch.float32),
+        rel_tol=rel_tol,
+        cos_min=cos_min,
+    )
+
+
+def specular_score(roughness: torch.Tensor, motion: torch.Tensor, p: float = 2.0, m0: float = 2.0):
+    """Specular-motion score (plan 4.1): `(1 - roughness)^p * clamp(|motion| / m0, 0, 1)`.
+
+    High on glossy surfaces that move on screen, where reflections do not follow the motion vectors
+    and warped history is wrong. `roughness` (…, 1, H, W), `motion` (…, 2, H, W) in pixels."""
+    speed = motion.norm(dim=-3, keepdim=True)
+    return (1 - roughness.clamp(0, 1)) ** p * (speed / m0).clamp(0, 1)

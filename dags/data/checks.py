@@ -22,7 +22,7 @@ import torch
 
 from dags.data.bundle import Bundle
 from dags.data.transforms import hwc_to_chw, tonemap01
-from dags.warp import backward_warp, camera_flow, masked_psnr, validity, warp_depth
+from dags.warp import backward_warp, camera_flow, frame_validity, masked_psnr
 
 WARP_PSNR_MIN = 35.0
 VAE_PSNR_MIN = 30.0
@@ -42,20 +42,9 @@ def warp_check(bundle: Bundle, exposure: float = 1.0) -> dict:
     for t in range(1, len(bundle)):
         cur = _load(bundle, t)
         motion = cur["motion"][None]
-        dprev_w, inside = warp_depth(prev["depth"][None], motion)
-        nprev_w, _ = backward_warp(prev["normal"][None], motion, mode="nearest")
         cam_t, cam_p = bundle.cameras[t], bundle.cameras[t - 1]
-        flow, z_prev = camera_flow(cur["depth"][0], cam_t, cam_p)
-        r_pc = cam_t.world_to_camera[:3, :3] @ cam_p.world_to_camera[:3, :3].T
-        valid = validity(
-            cur["depth"],
-            cur["normal"],
-            dprev_w[0],
-            nprev_w[0],
-            inside[0],
-            expected_prev_depth=z_prev[None],
-            prev_to_cur_rotation=torch.as_tensor(r_pc, dtype=torch.float32),
-        )
+        flow, _ = camera_flow(cur["depth"][0], cam_t, cam_p)
+        valid = frame_validity(cur, prev, cam_t, cam_p)
         hit = torch.isfinite(cur["depth"][0])
         epe = (cur["motion"] - flow).norm(dim=0)[hit]
         rec = {

@@ -161,6 +161,9 @@ pyproject.toml uv-managed Python project
   `log(GT/(a+ε))`. Loss: L1 in log space, plus a temporal term
   `‖M ⊙ (L̂_t − W(L̂_{t−1})) − M ⊙ (L*_t − W(L*_{t−1}))‖₁`.
   Then freeze the stabilizer and **precompute `R` for the whole dataset**.
+- **As built (phase 3):** the blur runs on demodulated linear radiance before the log (1-spp zeros would bias
+  a log-space blur). The U-Net also receives `W(L̂_{t−1})` and `h = v·(1 − s_spec)` so the gate can see the
+  history; it has a 56-wide bottleneck and 287,127 parameters. Results are in `docs/progress.md`.
 
 ### 4.3 Facetization (`stabilizer/facetize.py`) [choice]
 The paper says only "Delaunay-triangulates into flat colour facets". The point layout is the decision that
@@ -172,6 +175,9 @@ matters, because points that move every frame cause flicker.
 - **v2 (ablation):** add points on G-buffer discontinuities (depth and normal edges) so facets follow
   silhouettes. Re-triangulate per frame.
 - Facet colour: the mean over the facet (robust to speckle).
+- **Measured (phase 3):** with v1 at 10 px, facetizing the *converged GT* already costs about 24–26 dB PSNR
+  and sets a tLP floor of about 0.003–0.017, because the screen-fixed facets do not move with the content.
+  R reaches that floor, so v2 (geometry-aligned points) is the lever for any further temporal gain.
 
 ### 4.4 Encoders (`encoders.py`) [paper structure, choice widths]
 - **Output:** a tensor of shape `(B, n_img_tokens, d_model)` laid out on the token grid from §2.
