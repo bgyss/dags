@@ -27,3 +27,7 @@ Planning. Implementation follows the phases in the plan.
 Code and documentation in this repository are released under the [MIT License](LICENSE).
 The paper PDF in [`pdfs/`](pdfs/) is © its authors and redistributed under CC-BY 4.0; see
 [`pdfs/README.md`](pdfs/README.md).
+
+## Implementation prompt
+[`prompts/implement-all-milestones.md`](prompts/implement-all-milestones.md) is a resumable goal prompt
+that walks an agent through every phase, with go/no-go checks and progress tracked in `docs/progress.md`.
