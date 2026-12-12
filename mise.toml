@@ -37,6 +37,10 @@ description = "Everything required before a commit: lint, then tests"
 depends = ["lint"]
 run = "nix develop path:. --command .venv/bin/python -m pytest"
 
+[tasks.smoke-t2i]
+description = "Phase 1 smoke test: FLUX.2-klein-base-4B text-to-image + VAE round trip (downloads ~16 GB once)"
+run = "nix develop path:. --command .venv/bin/python -m dags.backbone.smoke --out outputs/phase1"
+
 # --- pipeline stages (implemented in later phases) ----------------------------------------------------
 [tasks.render]
 description = "Render frame bundles with a producer (phase 2)"

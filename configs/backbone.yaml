@@ -1,0 +1,66 @@
+# FLUX.2-klein-base-4B facts (phase 1). Source: the model's config files on Hugging Face plus the diffusers
+# source at the commit pinned in pyproject.toml. Re-verify whenever either is bumped
+# (tests/test_backbone.py checks this file against the pinned code).
+
+model:
+  repo: black-forest-labs/FLUX.2-klein-base-4B
+  license: apache-2.0            # not gated
+  variant: base                  # not step- or guidance-distilled (paper Fig. 2 uses Base)
+  diffusers_commit: c09288269fc9aa6902686dc29c38ef6af77c8d65
+
+transformer:                     # transformer/config.json
+  class: Flux2Transformer2DModel
+  num_layers: 5                  # double-stream blocks
+  num_single_layers: 20          # single-stream blocks
+  total_blocks: 25               # matches the paper's "25 DiT layers"
+  num_attention_heads: 24
+  attention_head_dim: 128
+  d_model: 3072                  # heads x head_dim: encoder output width
+  in_channels: 128               # 32 VAE channels x 2x2 patchify
+  patch_size: 1
+  joint_attention_dim: 7680      # 3 stacked Qwen3 hidden layers x 2560
+  mlp_ratio: 3.0
+  axes_dims_rope: [32, 32, 32, 32]
+  rope_theta: 2000
+  timestep_guidance_channels: 256
+  guidance_embeds: false
+  eps: 1.0e-6
+
+vae:                             # vae/config.json
+  class: AutoencoderKLFlux2
+  latent_channels: 32
+  downsample: 8                  # 2 ** (len(block_out_channels) - 1)
+  block_out_channels: [128, 256, 512, 512]
+  force_upcast: true             # decode/encode in fp32
+  batch_norm_eps: 1.0e-4
+  # Pipeline latent space: z = (patchify2x2(vae.encode(x).mode()) - bn.running_mean) / sqrt(bn.running_var + eps)
+  # and the inverse before decoding. Images are in [-1, 1].
+
+tokens:
+  stride: 16                     # VAE downsample (8) x pipeline 2x2 patchify
+  layout: row-major (h, w)       # Flux2KleinPipeline._pack_latents
+  img_ids: "(t=0, h, w, l=0) per token"
+
+text_encoder:                    # text_encoder/config.json
+  class: Qwen3ForCausalLM
+  hidden_size: 2560
+  num_hidden_layers: 36
+  hidden_states_layers: [9, 18, 27]   # stacked -> joint_attention_dim 7680
+  max_sequence_length: 512
+
+scheduler:                       # scheduler/scheduler_config.json
+  class: FlowMatchEulerDiscreteScheduler
+  convention: "x_sigma = (1 - sigma) * x_data + sigma * noise; model predicts v = noise - x_data; sigma 1 -> 0"
+  transformer_timestep: "sigma (pipeline passes t / 1000; the model multiplies by 1000 internally)"
+  default_sigmas: "linspace(1, 1/N, N)"
+  use_dynamic_shifting: true
+  time_shift_type: exponential    # sigma' = e^mu / (e^mu + 1/sigma - 1)
+  mu: "compute_empirical_mu(image_seq_len, num_steps)"
+  base_shift: 0.5
+  max_shift: 1.15
+  base_image_seq_len: 256
+  max_image_seq_len: 4096
+
+pipeline_defaults:               # Flux2KleinPipeline.__call__
+  num_inference_steps: 50
+  guidance_scale: 4.0            # CFG is active when > 1 and the model is not distilled (Base: not distilled)
