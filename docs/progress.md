@@ -7,7 +7,7 @@ Tracks phases from [`reimplementation-plan.md`](reimplementation-plan.md) §5 an
 |---|---|---|---|
 | 0 Scaffolding | ✅ | `mise run check` → ruff clean; `27 passed` (10 of them against the real diffusers `Flux2Transformer2DModel` code, tiny random config) | `nrkkqspq` |
 | 1 Backbone facts | ✅ | `mise run check` → `33 passed` (25 blocks confirmed from the HF config, meta forward of the full 4B model with injection); `mise run smoke-t2i` → coherent 512² image, VAE round trip 38.61 dB, 4.86 s/step on M1 Max (MPS, bf16, CFG) | `rpmvtyyl`, `oktrlvsn` |
-| 2 Data | 🔄 | `mise run check-bundle` → warp check passes on 3 of 4 bundles (38.85 / 39.88 / 39.10 dB; motion vs camera EPE ≤ 0.0012 px); breakfast room re-rendering at 8192 spp (1024-spp GT noise ceiling 29.95 dB); VAE round trip 32.5–42.0 dB; Vork producer 🟡 (no binary) | `xtypqnup` |
+| 2 Data | ✅ (Vork 🟡) | `mise run check-bundle -- <bundle> --vae` → warp check passes on all 4 bundles: 38.85 / 39.88 / 39.10 / 38.69 dB (bar 35), motion vs camera EPE ≤ 0.0012 px; VAE round trip on tonemapped GT 38.8–42.0 dB (bar 30). Vork producer not built (no binary) | `xtypqnup`, `yvzxyosp`, `ntuunwrv` |
 | 3 Stabilizer + facets | ⬜ | — | — |
 | 4 Encoders, noise source | ⬜ | — | — |
 | 5 Relit source | ⬜ | — | — |
@@ -149,11 +149,12 @@ Nix preview package) or `DAGS_VORK`.
 | living_room, slow | 12 | 1.30 px | 0.0007 px | 0.988 | 40.47 dB | **39.88** (39.21) ✅ | 40.56 dB |
 | fireplace_room, slow | 12 | 1.27 px | 0.0012 px | 0.984 | 38.93 dB | **39.10** (38.31) ✅ | 42.02 dB |
 | breakfast_room, slow | 12 | 1.06 px | 0.0003 px | 0.910 | 36.86 dB | 31.94 (30.74) ❌ | 32.48 dB |
+| breakfast_room, slow, **8192 spp** | 12 | 1.06 px | 0.0003 px | 0.910 | 36.87 dB | **38.69** (37.91) ✅ | 38.77 dB |
 
 - The breakfast-room failure is GT noise, not the warp. Two GT renders of the same frames with
   different seeds agree to only **29.95 dB**, below the 31.94 dB the warp reaches. The room is lit through
   one window and 1024 spp is not converged. Fix: per-scene `gt_spp` in `configs/scenes.yaml` (8192 for
-  this room); re-render in progress.
+  this room). Re-rendered at 8192 spp: GT warp **38.69 dB**, VAE 38.77 dB, both passing (about 2.5 min/frame locally).
 - Rule adopted: a scene's GT is accepted only if two GT seeds agree well above 35 dB. A noisy target would
   also cap training PSNR.
 - Render cost on the M1 Max (Metal), 1 + 1024 spp at 512²: 16–31 s/frame. At this rate the plan's 20–30k
@@ -167,3 +168,10 @@ Nix preview package) or `DAGS_VORK`.
 - Moving objects: all sequences so far are camera-only motion. The "moving objects" regime needs animated
   objects (Infinigen, or keyframed props); the motion layer already carries object motion.
 - Infinigen scale-up: driver written, not run.
+
+**Status:** ✅ for the Cycles path (the phase's go/no-go: warp check > 35 dB and VAE ≥ 30 dB on every
+bundle). The Vork half of integration milestone I1 is 🟡.
+
+**Next:** phase 3 (stabilizer and facets). It trains on these bundles: `warp.py` already provides the
+warp and validity, and phase 3 adds the specular-motion score. Before training at scale it needs more
+sequences (more seeds and motions per scene), which is cheap for the three 1024-spp scenes.
