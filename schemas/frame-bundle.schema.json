@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bgyss/dags/schemas/frame-bundle.schema.json",
+  "title": "dags-frame-bundle v1: bundle.json",
+  "description": "One rendered sequence: bundle.json + camera.json + frames/NNNNNN.exr (+ reference/, dags/). See docs/integration.md section 1.1. camera.json is validated against $defs/camera.",
+  "$ref": "#/$defs/bundle",
+  "$defs": {
+    "bundle": {
+      "type": "object",
+      "required": ["schema", "version", "producer", "resolution", "fps", "conventions", "layers", "frames"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "dags-frame-bundle"},
+        "version": {"const": 1},
+        "producer": {
+          "type": "object",
+          "required": ["name", "version"],
+          "properties": {
+            "name": {"type": "string", "minLength": 1},
+            "version": {"type": "string"},
+            "settings": {"type": "object"}
+          }
+        },
+        "resolution": {
+          "description": "[width, height] in pixels",
+          "type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2
+        },
+        "fps": {"type": "number", "exclusiveMinimum": 0},
+        "conventions": {
+          "type": "object",
+          "required": ["color_space", "depth", "depth_background", "normal_space", "motion", "camera"],
+          "additionalProperties": false,
+          "properties": {
+            "color_space": {"const": "scene_linear_rec709", "description": "all colour layers are linear, unclamped HDR"},
+            "depth": {"const": "view_z_metres", "description": "planar distance along the camera's forward axis"},
+            "depth_background": {"const": "inf", "description": "pixels with no hit store +inf depth and a zero normal"},
+            "normal_space": {"const": "camera_opencv", "description": "shading normal, unit length, camera axes x right, y down, z forward"},
+            "motion": {"const": "pixels_current_minus_previous_y_down", "description": "p_t - p_{t-1} in pixels; sample frame t-1 at p - motion"},
+            "camera": {"const": "opencv_world_to_camera", "description": "camera.json: pinhole intrinsics in pixels (pixel centres at +0.5) and a 4x4 world-to-camera matrix, x right, y down, z forward"}
+          }
+        },
+        "layers": {
+          "description": "layers present in every frames/ EXR",
+          "type": "array",
+          "items": {"enum": ["rgb_1spp", "albedo", "depth", "normal", "motion", "roughness", "object_id"]},
+          "allOf": [
+            {"contains": {"const": "rgb_1spp"}}, {"contains": {"const": "albedo"}}, {"contains": {"const": "depth"}},
+            {"contains": {"const": "normal"}}, {"contains": {"const": "motion"}}, {"contains": {"const": "roughness"}}
+          ],
+          "uniqueItems": true
+        },
+        "reference_layers": {
+          "description": "layers present in every reference/ EXR (converged ground truth); absent if there is no reference",
+          "type": "array", "items": {"enum": ["rgb"]}, "uniqueItems": true
+        },
+        "frames": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["index", "file"],
+            "additionalProperties": false,
+            "properties": {
+              "index": {"type": "integer", "minimum": 0},
+              "file": {"type": "string", "pattern": "^frames/[0-9]{6}\\.exr$"},
+              "reference": {"type": "string", "pattern": "^reference/[0-9]{6}\\.exr$"}
+            }
+          }
+        },
+        "notes": {"type": "string"}
+      }
+    },
+    "camera": {
+      "type": "object",
+      "required": ["convention", "frames"],
+      "properties": {
+        "convention": {"const": "opencv_world_to_camera"},
+        "frames": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["fx", "fy", "cx", "cy", "world_to_camera"],
+            "properties": {
+              "fx": {"type": "number", "exclusiveMinimum": 0},
+              "fy": {"type": "number", "exclusiveMinimum": 0},
+              "cx": {"type": "number"},
+              "cy": {"type": "number"},
+              "world_to_camera": {
+                "type": "array", "minItems": 4, "maxItems": 4,
+                "items": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

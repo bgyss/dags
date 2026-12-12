@@ -9,6 +9,8 @@ dependencies = [
   "torch>=2.6",
   "numpy>=2.0",
   "pyyaml>=6.0",
+  "openexr>=3.3",
+  "jsonschema>=4.20",
 ]
 
 [project.optional-dependencies]
@@ -44,6 +46,7 @@ addopts = "-ra"
 markers = [
   "backbone: needs the real FLUX.2 backbone code (diffusers extra)",
   "gpu: needs a CUDA/ROCm GPU",
+  "blender: renders with Blender (skipped when no Blender is found)",
 ]
 
 [tool.ruff]

@@ -24,11 +24,11 @@ mise.local.toml
 .mise.local.toml
 
 # --- Data & generated artifacts (host on HF Hub / object storage, not git) ---
-data/
-renders/
-cache/
-latents/
-relit_cache/
+/data/
+/renders/
+/cache/
+/latents/
+/relit_cache/
 *.exr
 *.npz
 *.npy
@@ -36,10 +36,10 @@ relit_cache/
 *.zarr/
 
 # --- Training outputs ---
-checkpoints/
-runs/
-wandb/
-outputs/
+/checkpoints/
+/runs/
+/wandb/
+/outputs/
 *.ckpt
 *.pt
 *.pth

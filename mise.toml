@@ -4,8 +4,8 @@
 MISE_DISABLE_VERSION_CHECK = "1"
 DAGS_PAPER_URL = "https://arxiv.org/pdf/2610.02567v1"
 DAGS_PAPER_SHA256 = "33490b577f9f68c74dd0f0feaee544562f953ae6c27fbd8f98bdf8fed19b1a23"
-# Optional: external tools found on PATH if unset.
-# DAGS_BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
+# External tools. Blender falls back to PATH, then the standard macOS install.
+DAGS_BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
 # DAGS_VORK = "~/.local/bin/vork"
 PYTORCH_ENABLE_MPS_FALLBACK = "1"
 
@@ -42,9 +42,21 @@ description = "Phase 1 smoke test: FLUX.2-klein-base-4B text-to-image + VAE roun
 run = "nix develop path:. --command .venv/bin/python -m dags.backbone.smoke --out outputs/phase1"
 
 # --- pipeline stages (implemented in later phases) ----------------------------------------------------
+[tasks.fetch-scenes]
+description = "Download the scenes in configs/scenes.yaml into data/scenes/ (checksummed)"
+run = "nix develop path:. --command .venv/bin/python -m dags.data.fetch_scenes"
+
 [tasks.render]
-description = "Render frame bundles with a producer (phase 2)"
-run = "echo 'render: not implemented until phase 2 (see docs/reimplementation-plan.md section 5)' >&2; exit 1"
+description = "Render a frame bundle with the Cycles producer, e.g. mise run render -- --scene living_room --out data/bundles/x"
+run = "nix develop path:. --command .venv/bin/python -m dags.producers.cycles"
+
+[tasks.check-bundle]
+description = "Phase 2 acceptance checks on a bundle (warp check; add --vae for the VAE round trip)"
+run = "nix develop path:. --command .venv/bin/python -m dags.data.checks"
+
+[tasks.preview]
+description = "Contact sheet of one bundle frame: mise run preview -- <bundle> --out x.png"
+run = "nix develop path:. --command .venv/bin/python -m dags.data.preview"
 
 [tasks.train-stabilizer]
 description = "Train the recurrent lighting stabilizer and cache R (phase 3)"
