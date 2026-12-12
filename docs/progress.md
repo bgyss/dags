@@ -10,10 +10,10 @@ Tracks phases from [`reimplementation-plan.md`](reimplementation-plan.md) §5 an
 | 2 Data | ✅ (Vork 🟡) | `mise run check-bundle -- <bundle> --vae` → warp check passes on all 4 bundles: 38.85 / 39.88 / 39.10 / 38.69 dB (bar 35), motion vs camera EPE ≤ 0.0012 px; VAE round trip on tonemapped GT 38.8–42.0 dB (bar 30). Vork producer not built (no binary) | `xtypqnup`, `yvzxyosp`, `ntuunwrv` |
 | 3 Stabilizer + facets | ✅ | `mise run train-stabilizer` (4000 steps, 8.4 min on M1 Max) → `mise run eval-stabilizer`: on the held-out fireplace room E_warp(R) 0.518 vs 0.723 for facets(blur(I1)); history cuts tLP(R) by 59 % (0.0075 → 0.0031); mean cut over 4 bundles 50 % (target ≈40 %). U-Net 287,127 params | `ruzxooyk` |
 | 4 Encoders, noise source | 🟡 blocked on GPU (local ✅) | Encoders 4,795,008 / 4,821,312 params (paper 4.80 / 4.82 M, asserted). `mise run overfit-mock` → loss 5.657 → 0.0199 (284×, bar ≈10×). Real FLUX.2 backbone trains on M1 Max at 9.2 s/step (batch 1, 512², 11 GB); held-out eval runs end to end. The full run needs a remote GPU and more data | see log |
-| 5 Relit source | ⬜ | — | — |
-| 6 Temporal guidance | ⬜ | — | — |
-| 7 Baselines + Table 2 | ⬜ | — | — |
-| 8 Ablations + disentanglement | ⬜ | — | — |
+| 5 Relit source | 🟡 blocked on GPU (code + tests ✅) | `source: relit` (+ jitter τ) trains on the mock; relit starts at a lower loss than noise; `mise run eval` sweeps Euler 2/4/8 and compares checkpoints per scene (LPIPS/PSNR wins, mean ΔPSNR); end-to-end CLI test on a real bundle | `vupxlntu` |
+| 6 Temporal guidance | 🟡 blocked on GPU (code + tests ✅) | Latent guidance with λ(σ) schedule, min-pooled mask and motion gate; exactly Euler at λ = 0 (tested); streaming renderer with P/G switches; `mise run infer -- factorial / sweep` | `vupxlntu` |
+| 7 Baselines + Table 2 | 🟡 partial: DAGS and RGB↔X rows need GPU | Metrics match Sharma 2005 CIEDE2000 values and scikit-image (SSIM, Lab, ΔE). OIDN via Blender's compositor. `mise run table2` on held-out fireplace (gain-corrected): 1 spp 14.45 dB / LPIPS .744, **OIDN 35.86 / .036**, R 21.11 / .351 (tLP .0036). In `docs/results.md` | `yonxnzop` |
+| 8 Ablations + disentanglement | 🟡 blocked on GPU (code + tests ✅) | Stream, albedo (retrained and inference-only), albedo-source config, hue sweep (+ albedo control), donor f_depth (Depth Anything V2), CKA/RBF-CKA/Gaussian MI with positional removal. Measured: f_depth on GT is only 0.52–0.71 with plain R² vs 0.71–1.0 with partial R² | see log |
 | 9 Integration (I1–I4) | ⬜ | — | — |
 
 ## Log
@@ -302,3 +302,51 @@ injection tests check. The real FLUX.2 has neither problem, since it is pretrain
 
 **Next:** phase 5 (relit source). The code path is already in place (`source: relit`, `z_relit` cached, linear σ
 schedule at sampling). It needs the same remote run with `source: relit`.
+
+### 2026-12-12: phases 5–8 as code and tests (full runs pending a GPU)
+
+**Built**
+- **Phase 5:** `configs/train_relit.yaml`. `dags/evaluate.py` runs non-temporal held-out evaluation (G off,
+  each checkpoint with its own training source), the Euler 2/4/8 sweep, and `compare` (per-scene LPIPS/PSNR
+  wins, mean/max/min ΔPSNR, pass = majority of LPIPS wins and ≥ +2 dB).
+- **Phase 6:** `dags/guidance.py` provides λ(σ) = λ_max·max(0, 1 − σ/σ_max), the latent mask (validity
+  min-pooled to the token grid), the motion gate, and guided Euler. Guided Euler is the Euler step plus
+  (1 − σ')·λ·M ⊙ (z_prev − x̂), so λ = 0 is exactly Euler. `dags/infer.py` holds the streaming `Renderer`:
+  per frame it runs the stabilizer step, R, the conditions, the source, the warped/encoded previous output and
+  guided sampling. Fast motion disables P and G. It also has `factorial` (none/P/G/G+P), `sweep` (λ_max ×
+  σ_max, selected by tLP with PSNR within 0.5 dB) and EXR output.
+- **Phase 7:**
+  - `dags/metrics/image.py` and `suite.py`: exposure gain, PSNR, SSIM/MS-SSIM, sRGB→Lab, CIEDE2000; the
+    Table 2 protocol (raw and gain-corrected).
+  - `dags/baselines/oidn.py` and `oidn_bpy.py`: OIDN through Blender 5's compositor Denoise node (HDR, Accurate
+    prefilter, albedo and normal auxiliaries). No unvetted native wheel is needed.
+  - `dags/baselines/rgbx.py`: the RGB↔X X→RGB adapter, following the authors' demo conventions (read from
+    their repo). It needs `DAGS_RGBX_REPO` and a GPU.
+  - `dags/table2.py`: scores every method identically and writes `docs/results.md`.
+- **Phase 8:**
+  - `dags/metrics/cka.py`: linear/RBF CKA, Gaussian MI from canonical correlations, and positional subspace
+    removal (top-k PCs of the per-token mean over frames, [choice]).
+  - `dags/metrics/disentangle.py`: HSV hue rotation, hue-response (slope), hue-match (cosine), f_depth and
+    f_normal, and lazy Depth Anything V2 and DSINE adapters.
+  - `dags/ablations.py`: stream, albedo, hue (lit and the albedo control), donor and cka drivers.
+  - `configs/train_albedo_source.yaml` and `configs/train_no_albedo.yaml` (`drop_buffers` is now honoured in
+    training).
+- Shared pieces: `MockVAE` (8× box-blur round trip) lets the full renderer run on CPU in tests.
+- Tests: `test_metrics.py` (14), `test_infer.py` (15), `test_evaluate.py` (5), `test_baselines.py` (8, including
+  a real Blender OIDN run that checks the image isn't flipped), `test_ablations.py` (13). **150 passed** in total.
+
+**Measured locally**
+- **Table 2 on the held-out fireplace room:** see `docs/results.md`. OIDN reaches 35.86 dB, a hard bar on easy,
+  slow-motion data with converged auxiliaries.
+- **f_depth calibration on GT** (Depth Anything V2): plain R² gives only 0.52–0.71, because donor interiors
+  explain 40–80 % of the variance. Partial R² gives 0.71/0.998/0.95. Both are reported.
+- The Blender Denoise prefilter is a menu socket (`None | Fast | Accurate`). It is now set without a silent
+  fallback.
+
+**Blocked (GPU):** every row that needs a trained DAGS checkpoint (phases 4–6, the DAGS row of Table 2, and the
+phase 8 model results), plus RGB↔X. The remote order is in the phase 4 entry. After training, run `mise run eval`,
+`mise run infer -- sweep`, then `factorial`, `mise run infer -- render` for every held-out bundle,
+`mise run table2 -- --ours outputs/infer`, and `mise run ablations -- ...`.
+
+**Next:** data scale-up (more held-out scenes, including fast motion and glossy materials), then the remote runs.
+Phase 9 (integration) waits on phase 6 as planned.

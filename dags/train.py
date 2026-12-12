@@ -261,6 +261,8 @@ def train(cfg: dict) -> dict:
     for step in range(step0 + 1, cfg["steps"] + 1):
         idx = rng.choice(n_frames, size=cfg["batch"], replace=n_frames < cfg["batch"])
         b = {k: v.to(device) for k, v in ds.batch(idx).items()}
+        for k in cfg.get("drop_buffers", []):  # albedo ablation: train without the buffer
+            b[k] = torch.zeros_like(b[k])
         if fixed is not None:
             x0 = (fixed["x0"][idx] if fixed["x0"] is not None else source_for(cfg, b, gen)).to(device)
             sigma = fixed["sigma"][idx].to(device)

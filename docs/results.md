@@ -45,3 +45,42 @@ Held-out scenes (1): fireplace_room_slow. Exposure-gain-corrected; raw values in
 - **R** is coarse by design (facets cap it at about 21 dB) but is the most temporally stable signal (tLP 0.0036,
   versus 0.0105 for OIDN), which is what the paper uses it for.
 - **1 spp**'s huge E_warp (37.1) is Monte Carlo noise, not misalignment.
+
+## Table 1 left: flow source (phase 5)
+
+Pending the remote runs of `configs/train_noise.yaml`, `configs/train_relit.yaml` and
+`configs/train_albedo_source.yaml`. Command: `mise run eval -- --ckpt runs/train_noise/last.pt --ckpt
+runs/train_relit/last.pt --bundles <held-out> --steps 2 4 8`. It reports per-scene LPIPS/PSNR wins and the mean
+ΔPSNR. Paper: Noise 26.2 / .919 / .149, Albedo 25.6 / .912 / .151, **Relit 28.2 / .933 / .107**. Relit wins
+LPIPS on 9/9 scenes and PSNR on 7/9. The phase 5 bar is a majority of LPIPS wins and about +2 dB mean.
+
+## Table 1 right: temporal factorial (phase 6)
+
+Pending the relit-source checkpoint. Command: `mise run infer -- factorial --ckpt runs/train_relit/last.pt
+--bundle <held-out>`; choose λ_max and σ_max first with `mise run infer -- sweep ...` (lowest tLP with PSNR
+within 0.5 dB of G off). Paper (E_warp / tLP): none 3.42 / .0115, P 2.74 / .0068, G 2.84 / .0080, **G+P 2.52 /
+.0053**. The stabilizer's own P effect on R is already measured (phase 3): history cuts tLP(R) by 59 % on the
+held-out scene.
+
+## Ablations and disentanglement (phase 8)
+
+The model rows are pending the remote checkpoints (`mise run ablations -- {stream,albedo,hue,donor,cka}`).
+What could be measured locally:
+
+**f_depth calibration on ground truth.** We ran Depth Anything V2 (Small) on the *GT* renders and scored them
+against their own geometry and against another scene's geometry, frame by frame (frames 0, 6, 11). A perfect
+renderer should score f ≈ 1.
+
+| GT scene / donor geometry | f_depth (R²) | f_depth (partial R²) | R² own | R² donor |
+|---|---|---|---|---|
+| fireplace / living | 0.517 | 0.706 | 0.852 | 0.795 |
+| living / breakfast | 0.713 | 0.998 | 0.990 | 0.399 |
+| breakfast / fireplace | 0.672 | 0.947 | 0.927 | 0.454 |
+
+- **The plain R² definition is ceilinged far below 1.** Unrelated interiors share coarse depth structure (floor
+  and ceiling gradients), so the donor geometry alone explains 40–80 % of the estimate's variance. The
+  paper's median of 0.57 (0.84/0.81/0.71 on high-motion scenes) has to be read against such a ceiling. The
+  paper does not define v_o and v_d precisely.
+- **Partial R²** credits only what each geometry explains beyond the other. It recovers 0.95–1.0 on two of
+  the three pairs. The fireplace/living pair stays at 0.71 because those two rooms' layouts are genuinely alike.
+  We report both. A donor sweep should pick donors with dissimilar layouts, or calibrate against the GT row.

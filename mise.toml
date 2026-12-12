@@ -87,8 +87,24 @@ description = "Phase 4 local go/no-go: overfit 4 frames on the mock backbone (lo
 run = "nix develop path:. --command .venv/bin/python -m dags.train configs/train_mock_overfit.yaml"
 
 [tasks.eval]
-description = "Evaluate checkpoints and baselines (phases 6-8)"
-run = "echo 'eval: not implemented until phase 6' >&2; exit 1"
+description = "Phase 5: non-temporal eval + Euler sweep, e.g. mise run eval -- --ckpt A.pt --ckpt B.pt --bundles ..."
+run = "nix develop path:. --command .venv/bin/python -m dags.evaluate"
+
+[tasks.infer]
+description = "Phase 6: streaming inference / factorial / guidance sweep: mise run infer -- render --ckpt ... --bundle ..."
+run = "nix develop path:. --command .venv/bin/python -m dags.infer"
+
+[tasks.oidn]
+description = "Phase 7: OIDN baseline via Blender's compositor for the given bundles (outputs/oidn/)"
+run = "nix develop path:. --command .venv/bin/python -m dags.baselines.oidn"
+
+[tasks.table2]
+description = "Phase 7: Table 2 on the held-out bundles, written into docs/results.md"
+run = "nix develop path:. --command .venv/bin/python -m dags.table2 --bundles data/bundles/fireplace_room_slow --write-results docs/results.md"
+
+[tasks.ablations]
+description = "Phase 8: mise run ablations -- {stream,albedo,hue,donor,cka} --ckpt ... --bundle ..."
+run = "nix develop path:. --command .venv/bin/python -m dags.ablations"
 
 [tasks.build-rs]
 description = "Build the Rust extension into .venv (only once rust/dags-rs exists, after profiling)"

@@ -52,6 +52,7 @@ class InferOptions:
     gate_hi: float = 16.0  # px/frame: P and G off above
     drop_buffers: tuple[str, ...] = ()  # zeroed encoder inputs (albedo ablation)
     drop_streams: tuple[str, ...] = ()  # "geometry" / "appearance": zero c_g / c_a (stream ablation)
+    keep_conditions: bool = False  # return c_g / c_a per frame (CKA probe)
     seed: int = 0
     exposure: float = 1.0
 
@@ -63,6 +64,7 @@ class Clip:
     name: str
     seq: Sequence  # stabilizer inputs, motion, validity, albedo, firefly-clamped I1, GT
     buffers: dict[str, torch.Tensor] = field(default_factory=dict)  # model-ready depth/normal/albedo/rgb_1spp
+    depth_metric: torch.Tensor | None = None  # (T, H, W) view-z metres, +inf background (donor sweep)
 
     def __len__(self) -> int:
         return len(self.seq)
@@ -72,7 +74,8 @@ def load_clip(path: str | Path, exposure: float = 1.0) -> Clip:
     seq = load_sequence(path)
     b = Bundle.open(path)
     frames = [frame_buffers(b, i, None, exposure) for i in range(len(b))]
-    return Clip(Path(path).name, seq, {k: torch.stack([f[k] for f in frames]) for k in MODEL_BUFFERS})
+    depth = torch.stack([torch.as_tensor(b.frame(i, check=False)["depth"])[..., 0] for i in range(len(b))])
+    return Clip(Path(path).name, seq, {k: torch.stack([f[k] for f in frames]) for k in MODEL_BUFFERS}, depth)
 
 
 class Renderer:
@@ -101,6 +104,7 @@ class Renderer:
         gen = torch.Generator().manual_seed(opts.seed)
         prev_l = prev_disp = None
         disp, relit, gates, used_p, used_g = [], [], [], [], []
+        cond_g, cond_a = [], []
         for t in range(len(clip)):
             motion, valid = s.motion[t : t + 1].to(dev), s.valid[t : t + 1].to(dev)
             gate = motion_gate(motion, valid, opts.gate_lo, opts.gate_hi) if t > 0 else 0.0
@@ -123,6 +127,9 @@ class Renderer:
                 c_g = torch.zeros_like(c_g)
             if "appearance" in opts.drop_streams:
                 c_a = torch.zeros_like(c_a)
+            if opts.keep_conditions:
+                cond_g.append(c_g.float().cpu())
+                cond_a.append(c_a.float().cpu())
 
             src_img = {"relit": b["relit"], "albedo": clip.buffers["albedo"][t : t + 1].to(dev)}.get(
                 opts.source
@@ -159,7 +166,8 @@ class Renderer:
             used_p.append(use_p)
             used_g.append(use_g)
         display = torch.cat(disp)
-        return {
+        extra = {"c_g": torch.cat(cond_g), "c_a": torch.cat(cond_a)} if opts.keep_conditions else {}
+        return extra | {
             "display": display,
             "linear": inverse_tonemap(display, opts.exposure),
             "relit": torch.cat(relit),
