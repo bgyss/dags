@@ -1,0 +1,20 @@
+[env]
+DAGS_PAPER_URL = "https://arxiv.org/pdf/2610.02567v1"
+DAGS_PAPER_SHA256 = "33490b577f9f68c74dd0f0feaee544562f953ae6c27fbd8f98bdf8fed19b1a23"
+
+[tasks.fetch-paper]
+description = "Download the DAGS paper from arXiv into pdfs/ and verify its SHA-256"
+run = '''
+set -euo pipefail
+out="pdfs/2610.02567v1.pdf"
+mkdir -p pdfs
+if [ ! -f "$out" ]; then
+  curl -fsSL -o "$out.tmp" "$DAGS_PAPER_URL"
+  mv "$out.tmp" "$out"
+fi
+echo "$DAGS_PAPER_SHA256  $out" | shasum -a 256 -c -
+'''
+
+[tasks.verify-paper]
+description = "Verify the committed paper PDF against its recorded SHA-256"
+run = 'echo "$DAGS_PAPER_SHA256  pdfs/2610.02567v1.pdf" | shasum -a 256 -c -'

@@ -1,0 +1,5 @@
+# Never diff/merge binary documents as text
+*.pdf binary
+*.exr binary
+*.png binary
+*.jpg binary

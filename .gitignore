@@ -1,0 +1,61 @@
+# --- Python ---
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+*.so
+
+# --- Rust ---
+target/
+rust/**/target/
+
+# --- nix / direnv ---
+result
+result-*
+.direnv/
+
+# --- mise (local overrides only; mise.toml is tracked) ---
+mise.local.toml
+.mise.local.toml
+
+# --- Data & generated artifacts (host on HF Hub / object storage, not git) ---
+data/
+renders/
+cache/
+latents/
+relit_cache/
+*.exr
+*.npz
+*.npy
+*.h5
+*.zarr/
+
+# --- Training outputs ---
+checkpoints/
+runs/
+wandb/
+outputs/
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+
+# --- Blender ---
+*.blend1
+*.blend@
+
+# --- Editors / OS ---
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# --- Secrets ---
+.env
+.env.*
+.claude/settings.local.json
