@@ -1,7 +1,70 @@
+# Environment variables and tasks. The toolchain comes from flake.nix (`.envrc` = `use flake`);
+# tasks enter the Nix shell explicitly so they also work outside direnv.
 [env]
+MISE_DISABLE_VERSION_CHECK = "1"
 DAGS_PAPER_URL = "https://arxiv.org/pdf/2610.02567v1"
 DAGS_PAPER_SHA256 = "33490b577f9f68c74dd0f0feaee544562f953ae6c27fbd8f98bdf8fed19b1a23"
+# Optional: external tools found on PATH if unset.
+# DAGS_BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
+# DAGS_VORK = "~/.local/bin/vork"
+PYTORCH_ENABLE_MPS_FALLBACK = "1"
 
+# --- setup and checks --------------------------------------------------------------------------------
+[tasks.setup]
+description = "Create or update the uv-managed .venv (with the FLUX.2 backbone extra)"
+run = "nix develop path:. --command uv sync --extra backbone"
+
+[tasks.test]
+description = "Run the pytest suite (CPU; mock and tiny real FLUX.2 backbones)"
+run = "nix develop path:. --command .venv/bin/python -m pytest"
+
+[tasks.lint]
+description = "ruff lint and format check"
+run = [
+  "nix develop path:. --command .venv/bin/ruff check .",
+  "nix develop path:. --command .venv/bin/ruff format --check .",
+]
+
+[tasks.format]
+description = "Apply ruff formatting and safe fixes"
+run = [
+  "nix develop path:. --command .venv/bin/ruff format .",
+  "nix develop path:. --command .venv/bin/ruff check --fix .",
+]
+
+[tasks.check]
+description = "Everything required before a commit: lint, then tests"
+depends = ["lint"]
+run = "nix develop path:. --command .venv/bin/python -m pytest"
+
+# --- pipeline stages (implemented in later phases) ----------------------------------------------------
+[tasks.render]
+description = "Render frame bundles with a producer (phase 2)"
+run = "echo 'render: not implemented until phase 2 (see docs/reimplementation-plan.md section 5)' >&2; exit 1"
+
+[tasks.train-stabilizer]
+description = "Train the recurrent lighting stabilizer and cache R (phase 3)"
+run = "echo 'train-stabilizer: not implemented until phase 3' >&2; exit 1"
+
+[tasks.train]
+description = "Train the geometry/appearance encoders against the frozen backbone (phases 4-5)"
+run = "echo 'train: not implemented until phase 4' >&2; exit 1"
+
+[tasks.eval]
+description = "Evaluate checkpoints and baselines (phases 6-8)"
+run = "echo 'eval: not implemented until phase 6' >&2; exit 1"
+
+[tasks.build-rs]
+description = "Build the Rust extension into .venv (only once rust/dags-rs exists, after profiling)"
+run = '''
+if [ ! -d rust/dags-rs ]; then
+  echo "build-rs: no Rust crate yet; Rust is added only after a Python reference is profiled" >&2
+  exit 1
+fi
+nix develop path:. --command maturin develop --release -m rust/dags-rs/Cargo.toml
+'''
+
+# --- paper ------------------------------------------------------------------------------------------------
 [tasks.fetch-paper]
 description = "Download the DAGS paper from arXiv into pdfs/ and verify its SHA-256"
 run = '''
