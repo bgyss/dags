@@ -22,3 +22,8 @@ FLUX.2-Klein-Base-4B** with under 10 M trainable parameters:
 
 ## Status
 Planning. Implementation follows the phases in the plan.
+
+## License
+Code and documentation in this repository are released under the [MIT License](LICENSE).
+The paper PDF in [`pdfs/`](pdfs/) is © its authors and redistributed under CC-BY 4.0; see
+[`pdfs/README.md`](pdfs/README.md).
