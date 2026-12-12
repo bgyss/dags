@@ -3,6 +3,9 @@
 # Downloads go to data/scenes/ (gitignored) via `mise run fetch-scenes`; the archives are checked against
 # the SHA-256 below. Scene units are treated as metres.
 #
+# gt_spp: samples for the converged render (default 1024). Raise it until two GT seeds agree to well
+# above the 35 dB warp-check bar (`python -m dags.data.checks <bundle> --noise-floor <other-seed bundle>`).
+#
 # setup keys (all optional): camera {location, look_at, lens}, sun {elevation_deg, azimuth_deg,
 # strength, angle_deg}, sky {color, strength}, emission_scale.
 
@@ -15,6 +18,7 @@ breakfast_room:
   url: https://casual-effects.com/g3d/data10/research/model/breakfast_room/breakfast_room.zip
   sha256: e56ff9b4c89b680cfd5c4c00390533ae28fff7a122d6fc8c92c273a9066c0ca8
   file: breakfast_room/breakfast_room.obj
+  gt_spp: 8192  # window-lit: two 1024-spp GT seeds agree to only 29.95 dB
   license: CC-BY-3.0, "Breakfast Room" by Wig42 (BlendSwap 75431), OBJ conversion by Morgan McGuire
   setup:
     camera: {location: [-5.6, -8.6, 3.4], look_at: [-0.6, 1.6, 0.6], lens: 24}

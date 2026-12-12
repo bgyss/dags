@@ -128,6 +128,7 @@ def render_raw(
     gt_spp: int = 1024,
     motion: str = "slow",
     seed: int = 0,
+    gt_seed: int = 7919,
     device: str = "GPU",
     keep_camera_animation: bool = False,
 ) -> None:
@@ -148,6 +149,7 @@ def render_raw(
     cmd += ["--setup", json.dumps(setup)]
     cmd += ["--raw", str(raw), "--frames", str(frames), "--res", *map(str, res)]
     cmd += ["--gt-spp", str(gt_spp), "--motion", motion, "--seed", str(seed), "--device", device]
+    cmd += ["--gt-seed", str(gt_seed)]
     if scene == "procedural" or (path is None):
         cmd.append("--procedural")
     if keep_camera_animation:
@@ -168,14 +170,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--keep-raw", action="store_true")
     p.add_argument("--frames", type=int, default=16)
     p.add_argument("--res", type=int, nargs="+", default=[512])
-    p.add_argument("--gt-spp", type=int, default=1024)
+    p.add_argument("--gt-spp", type=int, help="default: the scene's gt_spp in scenes.yaml, else 1024")
     p.add_argument("--motion", choices=["static", "slow", "fast"], default="slow")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--gt-seed", type=int, default=7919)
     p.add_argument("--device", choices=["GPU", "CPU"], default="GPU")
     p.add_argument(
         "--keep-camera-animation", action="store_true", help="use the scene's own camera animation"
     )
     a = p.parse_args(argv)
+    if a.gt_spp is None:
+        known = a.scene not in ("procedural",) and Path(a.scene).suffix not in (".blend", ".obj")
+        a.gt_spp = scene_config(a.scene).get("gt_spp", 1024) if known else 1024
     raw = a.raw or a.out.with_name(a.out.name + ".raw")
     if not (raw / "raw.json").exists():
         render_raw(
@@ -186,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
             gt_spp=a.gt_spp,
             motion=a.motion,
             seed=a.seed,
+            gt_seed=a.gt_seed,
             device=a.device,
             keep_camera_animation=a.keep_camera_animation,
         )

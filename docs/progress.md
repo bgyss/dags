@@ -7,7 +7,7 @@ Tracks phases from [`reimplementation-plan.md`](reimplementation-plan.md) §5 an
 |---|---|---|---|
 | 0 Scaffolding | ✅ | `mise run check` → ruff clean; `27 passed` (10 of them against the real diffusers `Flux2Transformer2DModel` code, tiny random config) | `nrkkqspq` |
 | 1 Backbone facts | ✅ | `mise run check` → `33 passed` (25 blocks confirmed from the HF config, meta forward of the full 4B model with injection); `mise run smoke-t2i` → coherent 512² image, VAE round trip 38.61 dB, 4.86 s/step on M1 Max (MPS, bf16, CFG) | `rpmvtyyl`, `oktrlvsn` |
-| 2 Data | ⬜ | — | — |
+| 2 Data | 🔄 | `mise run check-bundle` → warp check passes on 3 of 4 bundles (38.85 / 39.88 / 39.10 dB; motion vs camera EPE ≤ 0.0012 px); breakfast room re-rendering at 8192 spp (1024-spp GT noise ceiling 29.95 dB); VAE round trip 32.5–42.0 dB; Vork producer 🟡 (no binary) | `xtypqnup` |
 | 3 Stabilizer + facets | ⬜ | — | — |
 | 4 Encoders, noise source | ⬜ | — | — |
 | 5 Relit source | ⬜ | — | — |
@@ -105,3 +105,65 @@ subfolders only (about 16 GB; the duplicate single-file checkpoint was skipped).
 `DAGS_BLENDER` should point at it. A tet-cage Blender build (5.3.0 Alpha) also exists for the later
 tet-cage producer. `vork` is not on `PATH`: the Vork producer needs the pinned binary (e.g. cuisinart's
 Nix preview package) or `DAGS_VORK`.
+
+### 2026-12-12: phase 2
+
+**Built**
+- `schemas/frame-bundle.schema.json` + `dags/data/bundle.py`: the `dags-frame-bundle` v1 contract.
+  Conventions are fixed in the schema (scene-linear Rec.709, planar view-z depth in metres with +inf
+  background, OpenCV camera-space unit normals, motion `p_t − p_{t−1}` in pixels with +Y down, OpenCV
+  world→camera). The reader validates `bundle.json`/`camera.json` and checks each frame's layers.
+- `dags/data/exr_io.py` (OpenEXR 3.5; note that it ignores numpy strides, so channels are made
+  contiguous), `transforms.py` (exposure → Reinhard → sRGB → [−1, 1], exact inverse, firefly clamp,
+  depth/albedo/normal normalization), `dags/warp.py` (backward warp, reprojection, validity).
+- Cycles producer: `dags/producers/cycles_bpy.py` runs inside Blender and writes raw multilayer EXRs
+  (1 spp with a fresh seed per frame; converged GT with no denoiser plus Depth, Normal, Vector, Denoising
+  Albedo, Object Index and a `roughness` AOV wired into every Principled BSDF). Then
+  `dags/producers/cycles.py` normalizes them into a bundle. It has a procedural test room, OBJ import with
+  texture relinking, a per-scene camera/sun/sky/emission setup and smooth random camera paths (static /
+  slow / fast).
+- `dags/data/checks.py` (warp check, VAE check, GT noise ceiling), `preview.py` (contact sheet),
+  `fetch_scenes.py` (checksummed downloads, zip-slip guard), `infinigen.py` (scale-up driver; dry run by
+  default, **not run**).
+- `configs/scenes.yaml`: the procedural room plus three interiors from Morgan McGuire's archive.
+  download.blender.org refuses scripted downloads (403). The breakfast room is CC-BY-3.0 by its bundled
+  license.txt. **The living-room and fireplace-room licenses are unverified** (no license file in the zip,
+  and the archive index is JS-rendered); check them before publishing any renders.
+- mise tasks: `fetch-scenes`, `render`, `check-bundle`, `preview`. `DAGS_BLENDER` is set in `mise.toml`.
+
+**Blender facts verified (Blender 5.3.0, Metal)**
+- `Vector.XY` = `p_{t−1} − p_t` in pixels with +Y **up**, so bundle motion = (−X, +Y). Out of the four
+  sign/channel combinations, this one matched depth + camera reprojection at 0.002 px EPE on the probe;
+  the fixture bundles show 0.0003–0.0012 px.
+- `Depth` is planar view-z (not ray length), and misses are 1e10. `Normal` is world space and averaged
+  over samples (norm down to 0.3 at silhouettes), so it's renormalized. Object Index is not averaged.
+- Blender 5.x selects multilayer EXR through `image_settings.media_type = "MULTI_LAYER_IMAGE"`.
+- A camera placed by script needs `view_layer.update()` before `matrix_world` is read. Without it the
+  camera silently stayed at the origin.
+
+**Acceptance** (512², 1024-spp GT unless noted; `outputs/phase2/*_check.json`)
+
+| Bundle | Frames | Mean motion | EPE vs camera | Valid | Albedo warp | GT warp (min) | VAE round trip |
+|---|---|---|---|---|---|---|---|
+| procedural, slow | 8 | 1.26 px | 0.0003 px | 0.996 | 33.83 dB | **38.85** (38.06) ✅ | 40.83 dB |
+| living_room, slow | 12 | 1.30 px | 0.0007 px | 0.988 | 40.47 dB | **39.88** (39.21) ✅ | 40.56 dB |
+| fireplace_room, slow | 12 | 1.27 px | 0.0012 px | 0.984 | 38.93 dB | **39.10** (38.31) ✅ | 42.02 dB |
+| breakfast_room, slow | 12 | 1.06 px | 0.0003 px | 0.910 | 36.86 dB | 31.94 (30.74) ❌ | 32.48 dB |
+
+- The breakfast-room failure is GT noise, not the warp. Two GT renders of the same frames with
+  different seeds agree to only **29.95 dB**, below the 31.94 dB the warp reaches. The room is lit through
+  one window and 1024 spp is not converged. Fix: per-scene `gt_spp` in `configs/scenes.yaml` (8192 for
+  this room); re-render in progress.
+- Rule adopted: a scene's GT is accepted only if two GT seeds agree well above 35 dB. A noisy target would
+  also cap training PSNR.
+- Render cost on the M1 Max (Metal), 1 + 1024 spp at 512²: 16–31 s/frame. At this rate the plan's 20–30k
+  training frames are about 10 GPU-days locally, so the full set must render remotely.
+- Tests: `mise run check` → 62 passed, including a real tiny Blender render that checks motion against
+  the camera-derived flow (< 0.02 px) and that normals face the camera.
+
+**Not done / 🟡**
+- Vork producer: no `vork` binary on this machine. Needs `DAGS_VORK` (e.g. the pinned binary in
+  cuisinart's Nix preview shell). The goal prompt requires asking before touching that repo.
+- Moving objects: all sequences so far are camera-only motion. The "moving objects" regime needs animated
+  objects (Infinigen, or keyframed props); the motion layer already carries object motion.
+- Infinigen scale-up: driver written, not run.

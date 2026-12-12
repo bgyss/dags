@@ -24,7 +24,18 @@ FLUX.2-Klein-Base-4B** with under 10 M trainable parameters:
   `dags finish` CLI
 
 ## Status
-Planning. Implementation follows the phases in the plan.
+In progress. Phase-by-phase evidence is in [`docs/progress.md`](docs/progress.md).
+
+## Data quick start
+```sh
+mise run setup                      # uv .venv (+ FLUX.2 backbone extra)
+mise run fetch-scenes               # checksummed interiors into data/scenes/ (gitignored)
+mise run render -- --scene living_room --out data/bundles/living_room_slow --frames 12 --motion slow
+mise run check-bundle -- data/bundles/living_room_slow --vae   # warp check (> 35 dB) + VAE round trip
+mise run preview -- data/bundles/living_room_slow --out outputs/living_room.png
+```
+Rendering needs Blender 4.2+ (`DAGS_BLENDER`, else `blender` on PATH, else `/Applications/Blender.app`).
+Every producer writes a `dags-frame-bundle` v1 ([`schemas/frame-bundle.schema.json`](schemas/frame-bundle.schema.json)).
 
 ## License
 Code and documentation in this repository are released under the [MIT License](LICENSE).

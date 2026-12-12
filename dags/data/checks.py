@@ -78,20 +78,45 @@ def warp_check(bundle: Bundle, exposure: float = 1.0) -> dict:
     return {"pairs": pairs, "summary": summary}
 
 
+def noise_floor(a: Bundle, b: Bundle, exposure: float = 1.0) -> dict:
+    """PSNR between the references of two renders of the same frames with different GT seeds.
+
+    Two independent renders of one frame differ only by residual sampling noise, which is exactly
+    what separates `W(GT_{t-1})` from `GT_t` once the warp is right. So this is the ceiling the warp
+    check can reach for a scene at a given spp."""
+    n = min(len(a), len(b))
+    full = torch.ones(1, *a.size, dtype=torch.bool)
+    vals = [
+        masked_psnr(
+            tonemap01(hwc_to_chw(a.reference(i)["rgb"]), exposure),
+            tonemap01(hwc_to_chw(b.reference(i)["rgb"]), exposure),
+            full,
+        )
+        for i in range(n)
+    ]
+    return {"frames": n, "mean_psnr": float(np.mean(vals)), "psnr": vals}
+
+
 def vae_check(bundle: Bundle, frames: list[int], exposure: float = 1.0, device: str | None = None) -> dict:
     from diffusers import AutoencoderKLFlux2
 
     from dags.backbone.flux2 import REPO, decode_latents, encode_image
 
-    device = device or ("mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu")
-    vae = AutoencoderKLFlux2.from_pretrained(REPO, subfolder="vae", torch_dtype=torch.float32).to(device).eval()
+    device = device or (
+        "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
+    )
+    vae = (
+        AutoencoderKLFlux2.from_pretrained(REPO, subfolder="vae", torch_dtype=torch.float32).to(device).eval()
+    )
     out = []
     with torch.no_grad():
         for i in frames:
             x = tonemap01(hwc_to_chw(bundle.reference(i)["rgb"]), exposure)[None].to(device)
             z = encode_image(vae, x * 2 - 1)
             y = (decode_latents(vae, z).clamp(-1, 1) + 1) / 2
-            out.append({"t": i, "psnr": masked_psnr(y.cpu(), x.cpu(), torch.ones(1, 1, *x.shape[-2:], dtype=bool))})
+            out.append(
+                {"t": i, "psnr": masked_psnr(y.cpu(), x.cpu(), torch.ones(1, 1, *x.shape[-2:], dtype=bool))}
+            )
     mean = float(np.mean([o["psnr"] for o in out]))
     return {"frames": out, "mean_psnr": mean, "pass": mean >= VAE_PSNR_MIN}
 
@@ -102,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--exposure", type=float, default=1.0)
     p.add_argument("--vae", action="store_true", help="also run the FLUX.2 VAE round-trip check")
     p.add_argument("--vae-frames", type=int, default=4)
+    p.add_argument("--noise-floor", type=Path, help="same frames rendered with another --gt-seed")
     p.add_argument("--json", type=Path, help="write the full report here")
     a = p.parse_args(argv)
     b = Bundle.open(a.bundle)
@@ -118,8 +144,13 @@ def main(argv: list[str] | None = None) -> int:
         idx = np.linspace(0, len(b) - 1, min(a.vae_frames, len(b))).round().astype(int).tolist()
         report["vae"] = vae_check(b, idx, a.exposure)
         v = report["vae"]
-        print(f"VAE round trip on tonemapped GT: {v['mean_psnr']:.2f} dB -> {'PASS' if v['pass'] else 'FAIL'}")
+        print(
+            f"VAE round trip on tonemapped GT: {v['mean_psnr']:.2f} dB -> {'PASS' if v['pass'] else 'FAIL'}"
+        )
         ok = ok and v["pass"]
+    if a.noise_floor:
+        report["noise_floor"] = nf = noise_floor(b, Bundle.open(a.noise_floor), a.exposure)
+        print(f"GT noise ceiling (two GT seeds, {nf['frames']} frames): {nf['mean_psnr']:.2f} dB")
     if a.json:
         a.json.parent.mkdir(parents=True, exist_ok=True)
         a.json.write_text(json.dumps(report, indent=1))

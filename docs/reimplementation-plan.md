@@ -91,11 +91,14 @@ the diffusers source) and record them in `configs/backbone.yaml`:
 |---|---|---|
 | `I1`: 1-spp RGB (HDR) | render with `samples=1`, **seed varied per frame** (`use_animated_seed`), denoising off | E_a, stabilizer |
 | `GT`: converged RGB | same frame at ~2–4k spp, **no denoiser** (keeps the OIDN baseline fair) | loss, metrics |
-| `A`: albedo | `DiffCol` + `GlossCol` pass, or the Denoising Albedo pass | E_a, demodulation, facets |
-| `D`: depth | `Z` pass | E_g, warp validity |
-| `N`: normals | `Normal` pass, converted to camera space | E_g, warp validity |
-| Motion | `Vector` pass (4ch: toward previous and next frame; motion blur must be off) [verify sign] | W(·) |
-| Roughness | AOV from the BSDF roughness input | specular-motion score |
+| `A`: albedo | Denoising Albedo pass (what OIDN uses) [verified phase 2] | E_a, demodulation, facets |
+| `D`: depth | `Depth` pass: planar view-z, 1e10 on misses (bundle: +inf) [verified phase 2] | E_g, warp validity |
+| `N`: normals | `Normal` pass: world space, averaged over samples; rotated to OpenCV camera space, renormalized | E_g, warp validity |
+| Motion | `Vector` pass, motion blur off. **Verified phase 2:** `XY` = `p_{t−1} − p_t` in pixels with +Y up, so bundle motion = (−X, +Y); matches camera reprojection to <0.001 px | W(·) |
+| Roughness | VALUE AOV `roughness` wired from each Principled BSDF's roughness input (or its link); 1.0 for non-Principled materials | specular-motion score |
+
+Auxiliary buffers come from the converged render (anti-aliased, noise-free), not from the 1-spp one.
+In Blender 5.x, multilayer EXR output is selected with `image_settings.media_type = 'MULTI_LAYER_IMAGE'`.
 
 Write every sequence as a **`dags-frame-bundle` v1** (multi-layer EXR per frame plus `bundle.json` and `camera.json`, with normalized conventions). See [`integration.md`](integration.md) §1.1. The same contract is used by the Vork and tet-cage producers, so every loader in this repo reads bundles only.
 

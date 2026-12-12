@@ -32,7 +32,15 @@ CONVENTIONS = {
     "motion": "pixels_current_minus_previous_y_down",
     "camera": "opencv_world_to_camera",
 }
-LAYER_CHANNELS = {"rgb_1spp": 3, "albedo": 3, "depth": 1, "normal": 3, "motion": 2, "roughness": 1, "object_id": 1}
+LAYER_CHANNELS = {
+    "rgb_1spp": 3,
+    "albedo": 3,
+    "depth": 1,
+    "normal": 3,
+    "motion": 2,
+    "roughness": 1,
+    "object_id": 1,
+}
 REQUIRED_LAYERS = ("rgb_1spp", "albedo", "depth", "normal", "motion", "roughness")
 REFERENCE_CHANNELS = {"rgb": 3}
 
@@ -55,7 +63,9 @@ def _validate(instance: Any, which: str) -> None:
         raise BundleError(f"{which}.json invalid at {list(e.absolute_path)}: {e.message}") from None
 
 
-def check_frame(layers: Mapping[str, np.ndarray], expected: Mapping[str, int], shape: tuple[int, int]) -> None:
+def check_frame(
+    layers: Mapping[str, np.ndarray], expected: Mapping[str, int], shape: tuple[int, int]
+) -> None:
     """Raise BundleError unless `layers` match the declared layer set and conventions."""
     missing = set(expected) - set(layers)
     if missing:
@@ -73,7 +83,9 @@ def check_frame(layers: Mapping[str, np.ndarray], expected: Mapping[str, int], s
         if "normal" in layers:
             norm = np.linalg.norm(layers["normal"], axis=-1)
             if hit.any() and np.abs(norm[hit] - 1).max() > 1e-2:
-                raise BundleError(f"normals must be unit length on hits (max error {np.abs(norm[hit] - 1).max():.3g})")
+                raise BundleError(
+                    f"normals must be unit length on hits (max error {np.abs(norm[hit] - 1).max():.3g})"
+                )
     for name, a in layers.items():
         if name == "depth":
             continue
@@ -203,7 +215,9 @@ class Bundle:
         self, index: int, layers: Mapping[str, np.ndarray], reference: Mapping[str, np.ndarray] | None = None
     ) -> None:
         if index != len(self.meta["frames"]):
-            raise BundleError(f"frames must be written in order; expected {len(self.meta['frames'])}, got {index}")
+            raise BundleError(
+                f"frames must be written in order; expected {len(self.meta['frames'])}, got {index}"
+            )
         layers = {k: _hwc(v) for k, v in layers.items()}
         check_frame(layers, self.layers, self.size)
         entry = {"index": index, "file": f"frames/{index:06d}.exr"}

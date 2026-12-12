@@ -1,6 +1,6 @@
 """Contact sheet of a bundle frame: rgb_1spp | reference | albedo / normal | depth | motion.
 
-    python -m dags.data.preview data/bundles/x --frame 0 --out outputs/x.png
+python -m dags.data.preview data/bundles/x --frame 0 --out outputs/x.png
 """
 
 from __future__ import annotations
@@ -16,17 +16,24 @@ from dags.data.transforms import depth_to_model, hwc_to_chw, srgb_oetf, tonemap0
 
 
 def _png(path: Path, img: np.ndarray) -> None:
-    import zlib
     import struct
+    import zlib
 
     h, w, _ = img.shape
     raw = b"".join(b"\x00" + img[y].tobytes() for y in range(h))
 
     def chunk(tag: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        return (
+            struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
 
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw, 6))
+        + chunk(b"IEND", b"")
+    )
 
 
 def sheet(bundle: Bundle, i: int, exposure: float = 1.0) -> np.ndarray:

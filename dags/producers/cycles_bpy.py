@@ -40,6 +40,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--gt-spp", type=int, default=1024)
     p.add_argument("--motion", choices=sorted(MOTION), default="slow")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument(
+        "--gt-seed", type=int, default=7919, help="sampling seed of the converged render (fixed per sequence)"
+    )
     p.add_argument("--procedural", action="store_true", help="build the procedural test room")
     p.add_argument("--obj", type=Path, help="import this OBJ (+MTL) into an empty scene")
     p.add_argument("--setup", default="{}", help="JSON: camera / sun / sky / emission_scale overrides")
@@ -423,7 +426,7 @@ def main() -> None:
     for i in range(args.frames):
         scene.frame_set(first + i)
         cams.append(camera_record(scene, w, h))
-        for kind, spp, seed in (("1spp", 1, args.seed * 100003 + i), ("gt", args.gt_spp, 7919)):
+        for kind, spp, seed in (("1spp", 1, args.seed * 100003 + i), ("gt", args.gt_spp, args.gt_seed)):
             scene.cycles.samples = spp
             scene.cycles.seed = seed
             scene.render.filepath = str(raw / kind / f"{i:04d}.exr")
@@ -445,6 +448,7 @@ def main() -> None:
         "gt_spp": args.gt_spp,
         "motion": args.motion if not args.keep_camera_animation else "scene",
         "seed": args.seed,
+        "gt_seed": args.gt_seed,
         "max_bounces": c.max_bounces,
         "sample_clamp_direct": c.sample_clamp_direct,
         "sample_clamp_indirect": c.sample_clamp_indirect,

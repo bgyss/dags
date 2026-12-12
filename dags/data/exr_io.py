@@ -29,7 +29,9 @@ def suffixes(layer: str, n: int) -> tuple[str, ...]:
     return s
 
 
-def write_layers(path: str | Path, layers: Mapping[str, np.ndarray], attributes: Mapping | None = None) -> None:
+def write_layers(
+    path: str | Path, layers: Mapping[str, np.ndarray], attributes: Mapping | None = None
+) -> None:
     """Write `layers` as a single-part scanline EXR (float32, ZIP)."""
     channels = {}
     shape = None

@@ -1,6 +1,6 @@
 """Scale-up driver: Infinigen Indoors scenes -> Cycles frame bundles (plan section 3.2).
 
-    python -m dags.data.infinigen --infinigen ~/src/infinigen --scenes 60 --seqs 10 --out data/bundles/infinigen
+    python -m dags.data.infinigen --infinigen ~/src/infinigen --scenes 60 --seqs 10
     python -m dags.data.infinigen ... --run      # actually execute (default is a dry run printing commands)
 
 For each scene seed: generate a single-room interior with Infinigen (`--task coarse`, which writes
@@ -74,7 +74,12 @@ def plan(a: argparse.Namespace) -> list[tuple[list[str], Path | None]]:
         split = "eval" if i % a.eval_every == a.eval_every - 1 else "train"
         scene_dir = a.out / "scenes" / f"{seed:05d}"
         blend = scene_dir / "scene.blend"
-        jobs.append((generate_cmd(a.infinigen_python, seed, scene_dir.resolve(), ROOM_TYPES[i % len(ROOM_TYPES)]), blend))
+        jobs.append(
+            (
+                generate_cmd(a.infinigen_python, seed, scene_dir.resolve(), ROOM_TYPES[i % len(ROOM_TYPES)]),
+                blend,
+            )
+        )
         for s in range(a.seqs):
             bundle = a.out / split / f"{seed:05d}_{s:02d}"
             jobs.append((render_cmd(blend, bundle, s, a.frames, a.res, a.spp), bundle / "bundle.json"))
