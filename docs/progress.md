@@ -6,7 +6,7 @@ Tracks phases from [`reimplementation-plan.md`](reimplementation-plan.md) §5 an
 | Phase | Status | Evidence (command → key numbers) | Commit |
 |---|---|---|---|
 | 0 Scaffolding | ✅ | `mise run check` → ruff clean; `27 passed` (10 of them against the real diffusers `Flux2Transformer2DModel` code, tiny random config) | `nrkkqspq` |
-| 1 Backbone facts | ⬜ | — | — |
+| 1 Backbone facts | ✅ | `mise run check` → `33 passed` (25 blocks confirmed from the HF config, meta forward of the full 4B model with injection); `mise run smoke-t2i` → coherent 512² image, VAE round trip 38.61 dB, 4.86 s/step on M1 Max (MPS, bf16, CFG) | `rpmvtyyl`, `oktrlvsn` |
 | 2 Data | ⬜ | — | — |
 | 3 Stabilizer + facets | ⬜ | — | — |
 | 4 Encoders, noise source | ⬜ | — | — |
@@ -65,3 +65,43 @@ Tracks phases from [`reimplementation-plan.md`](reimplementation-plan.md) §5 an
 `black-forest-labs/FLUX.2-klein-base-4B`: block split, `d_model`, VAE factor and channels, scheduler shift.
 Confirm 25 blocks and attach the real hooks on a meta-device load. Needs Hugging Face access to the
 model; check that it's not gated first.
+
+### 2026-12-12: phase 1
+
+**Model:** `black-forest-labs/FLUX.2-klein-base-4B`. Not gated, Apache-2.0. Downloaded the diffusers
+subfolders only (about 16 GB; the duplicate single-file checkpoint was skipped). All facts are in
+`configs/backbone.yaml`.
+
+**Confirmed (tests compare the yaml against the HF configs and the pinned diffusers code)**
+- 5 double-stream + 20 single-stream = **25 blocks**, matching the paper. `d_model` = 24 × 128 = **3072**.
+- VAE (`AutoencoderKLFlux2`): 32 latent channels, 8× downsample. The pipeline patchifies 2×2 to 128
+  channels, so the **token stride is 16** (512² gives 1024 tokens).
+- **The latent space is BN-normalized:** `z = (patchify(vae.encode(x).mode()) − bn.running_mean) /
+  sqrt(bn.running_var + eps)`. The smoke run measured latent mean −0.08 and std 1.02, so the normalization
+  is right. DAGS training targets `z1` and `zR` must use `dags.backbone.flux2.encode_image`, never raw VAE latents.
+- Text: Qwen3 (2560 hidden). Layers 9/18/27 are stacked to 7680 (`joint_attention_dim`). Max 512 tokens.
+- Scheduler: flow matching with `x_σ = (1−σ)x + σ·noise`, `v = noise − x`. The transformer gets σ (it
+  multiplies by 1000 internally). Default sigmas `linspace(1, 1/N, N)` with exponential dynamic shift
+  `mu = compute_empirical_mu(seq_len, N)`. `flux2.shifted_sigmas` reproduces the scheduler (tested).
+- No guidance embedding. The pipeline default is 50 steps with CFG 4.0, which costs two transformer passes
+  per step. DAGS keeps CFG off (plan §4.6).
+- The injector attaches 25 hooks to the full-size architecture. A meta-device forward at 512² with
+  conditioning gives the expected (1, 1024, 128) output.
+
+**Smoke run** (`mise run smoke-t2i`, M1 Max 64 GB, MPS, bf16, torch 2.15, seed 0, 512², 50 steps, CFG 4.0)
+- A coherent, on-prompt interior image. Load 22 s, generate 243 s (**4.86 s/step**, i.e. about 2.4 s per
+  transformer pass), 19.5 GB of MPS memory.
+- VAE round trip through the normalized latent space: **38.61 dB PSNR** on the generated image. The
+  phase 2 check repeats this on tonemapped GT renders.
+- Outputs are in `outputs/phase1/` (gitignored).
+
+**What this means for later phases**
+- DAGS inference on this Mac: about 4 Euler steps × 2.4 s ≈ 10 s per 512² frame, plus encoders and VAE.
+  That's fine for qualitative checks, not for evaluating nine full sequences.
+- Training on MPS is out (plan §1), but a **few-frame overfit of the real 4B backbone** (bf16, gradient
+  checkpointing, batch 1) may be feasible here as a phase 4 smoke test before the remote run. Not yet tried.
+
+**Next:** phase 2 (data). Blender 5.3.0 is at `/Applications/Blender.app`, which is not on `PATH`, so
+`DAGS_BLENDER` should point at it. A tet-cage Blender build (5.3.0 Alpha) also exists for the later
+tet-cage producer. `vork` is not on `PATH`: the Vork producer needs the pinned binary (e.g. cuisinart's
+Nix preview package) or `DAGS_VORK`.

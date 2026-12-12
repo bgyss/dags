@@ -66,7 +66,7 @@ tiny mock backbone is built first to test against.
 - CUDA/ROCm PyTorch wheels on the training box come from uv indexes, not nix. Nix covers the dev shell and
   the data tooling.
 
-## 2. Backbone facts to pin down first [verify]
+## 2. Backbone facts to pin down first [verified in phase 1: see `configs/backbone.yaml`]
 
 Read these from `black-forest-labs/FLUX.2-klein-base-4B` (`transformer/config.json`, `vae/config.json`, and
 the diffusers source) and record them in `configs/backbone.yaml`:
@@ -208,8 +208,8 @@ matters, because points that move every frame cause flicker.
 ### 4.7 Flow-matching objective with the relit source (`flow.py`)
 Written in the diffusers convention (σ=1 is the source):
 ```
-z1  = VAE.enc(tonemap(GT))           # target, precomputed
-zR  = VAE.enc(tonemap(R))            # source, precomputed
+z1  = encode_image(tonemap(GT))      # target, precomputed; BN-normalized patchified latents (phase 1)
+zR  = encode_image(tonemap(R))       # source, precomputed; see dags.backbone.flux2.encode_image
 σ   ~ logit-normal (or the shifted schedule the base model was trained with) [choice]
 x_σ = (1−σ)·z1 + σ·zR
 v*  = zR − z1
