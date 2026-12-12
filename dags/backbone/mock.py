@@ -211,3 +211,40 @@ class MockFlux2Transformer(nn.Module):
         hidden_states = hidden_states[:, num_txt_tokens:, ...]
         out = self.proj_out(self.norm_out(hidden_states))
         return MockOutput(sample=out) if return_dict else (out,)
+
+
+class _Posterior:
+    def __init__(self, z: torch.Tensor):
+        self._z = z
+
+    def mode(self) -> torch.Tensor:
+        return self._z
+
+
+@dataclass
+class _EncodeOut:
+    latent_dist: _Posterior
+
+
+class MockVAE(nn.Module):
+    """Stand-in for ``AutoencoderKLFlux2`` with the interface `flux2.encode_image` / `decode_latents` use.
+
+    Encode: 8x average pool, then 3 → 32 channels (the RGB mean in the first three, fixed random mixtures in
+    the rest). Decode: the first three channels, nearest-upsampled 8x. A round trip is an 8x box blur, so
+    tests can check that what goes in comes back out in the right place."""
+
+    def __init__(self, latent_channels: int = 32, seed: int = 0):
+        super().__init__()
+        g = torch.Generator().manual_seed(seed)
+        mix = torch.randn(latent_channels - 3, 3, generator=g) * 0.1
+        self.register_buffer("mix", torch.cat([torch.eye(3), mix]))
+        self.bn = nn.BatchNorm2d(latent_channels * 4, affine=False)
+        self.config = type("Config", (), {"batch_norm_eps": 1e-4})()
+
+    def encode(self, image: torch.Tensor) -> _EncodeOut:
+        z = torch.einsum("cj,njhw->nchw", self.mix.to(image), nn.functional.avg_pool2d(image, 8))
+        return _EncodeOut(_Posterior(z))
+
+    def decode(self, z: torch.Tensor, return_dict: bool = True):
+        img = nn.functional.interpolate(z[:, :3], scale_factor=8, mode="nearest")
+        return (img,) if not return_dict else MockOutput(sample=img)

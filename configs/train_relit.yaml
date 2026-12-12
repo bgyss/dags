@@ -1,0 +1,27 @@
+# Phase 5: the main model. Same as train_noise.yaml but the flow starts at the relit prior R (x0 = zR).
+# Local run (M1 Max) is a smoke test only; the full run is remote (see docs/progress.md, phase 4).
+backbone: flux2            # flux2 | mock
+source: relit              # x0 = encode(tonemap(R)); try source_jitter 0.05-0.1 if it mode-collapses
+source_jitter: 0.0         # tau for the source-jitter ablation (relit/albedo only)
+train_bundles: [data/bundles/proc_slow, data/bundles/breakfast_room_slow_8k, data/bundles/living_room_slow]
+eval_bundles: [data/bundles/fireplace_room_slow]
+latents: latents
+relit_cache: relit_cache
+prompt_cache: cache/prompt_embeds.pt
+steps: 40000
+batch: 8
+lr_encoders: 1.0e-4
+lr_scales: 1.0e-3
+weight_decay: 1.0e-2       # encoders only; never on the scales
+ema: 0.999
+bf16: true
+grad_checkpointing: true
+sigma: logit_normal
+sigma_shift_mu: null       # e.g. the base model's empirical mu to bias toward high noise
+grad_clip: 1.0
+log_every: 50
+save_every: 1000
+eval_every: 2000
+eval_steps: [2, 4, 8]      # Euler steps for held-out sampling
+seed: 0
+out: runs/train_relit

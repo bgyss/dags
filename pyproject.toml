@@ -30,6 +30,7 @@ backbone = [
 dev = [
   "pytest>=8.0",
   "ruff>=0.8",
+  "scikit-image>=0.24",
 ]
 
 [build-system]
