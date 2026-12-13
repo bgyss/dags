@@ -55,6 +55,7 @@ sibenik:
   url: https://casual-effects.com/g3d/data10/research/model/sibenik/sibenik.zip
   sha256: b7980306d30d4cc93deb3596082cfa63831b3902e51892e386f5e3721ed06e5c
   file: sibenik/sibenik.obj
+  gt_spp: 2048  # two 4096-spp GT seeds agree to 45.2 dB; 2048 keeps well above the 35 dB bar
   license: UNVERIFIED (copyright.txt credits Marko Dabrovic / RNA.HR, holes fixed by Kenzie Lamar, textures by Morgan McGuire; no license terms stated). Check before publishing renders.
   setup:
     camera: {location: [-14.0, 0.0, -13.2], look_at: [4.0, 0.0, -10.5], lens: 20}
@@ -72,6 +73,7 @@ conference:
   url: https://casual-effects.com/g3d/data10/research/model/conference/conference.zip
   sha256: 3dfd86325416ec344bfb2d19290b2e3305cc862ee504a06a52ce0a0e895453f0
   file: conference/conference.obj
+  gt_spp: 4096  # two 1024-spp GT seeds agree to only 34.9 dB
   license: UNVERIFIED (copyright.txt credits Greg Ward's conference room, recreated by Kenzie Lamar; wood texture from a public-domain image; no license terms stated). Check before publishing renders.
   setup:
     scale: 0.003
@@ -85,7 +87,7 @@ salle_de_bain:
   url: https://casual-effects.com/g3d/data10/research/model/salle_de_bain/salle_de_bain.zip
   sha256: caf37ceca995e19f3a3f983f517f786245561da32aad7cef8e6fea72a1579899
   file: salle_de_bain/salle_de_bain.obj
-  gt_spp: 4096  # small emitter, glossy tiles and a mirror
+  gt_spp: 4096  # small emitter, glossy tiles, mirror; two 4096-spp GT seeds agree to 41.4 dB
   license: UNVERIFIED (no license file in the archive; believed CC-BY-3.0, "Salle de bain" by nacimus via BlendSwap). Check before publishing renders.
   setup:
     scale: 0.1
@@ -98,7 +100,7 @@ salle_de_bain:
 fireplace_room_glossy:
   split: eval
   file: fireplace_room/fireplace_room.obj
-  gt_spp: 4096
+  gt_spp: 2048  # two 4096-spp GT seeds agree to 47.8 dB
   license: same as fireplace_room
   setup:
     camera: {location: [4.3, 0.2, 1.4], look_at: [0.5, 2.5, 0.9], lens: 24}

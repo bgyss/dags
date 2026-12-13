@@ -288,6 +288,8 @@ def train(cfg: dict) -> dict:
             }
             if device == "mps":
                 rec["mps_gb"] = round(torch.mps.driver_allocated_memory() / 1e9, 2)
+            elif device.startswith("cuda"):
+                rec["cuda_peak_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
             losses = []
             log.append(rec)
             print(json.dumps(rec), flush=True)

@@ -109,6 +109,10 @@ run = "nix develop path:. --command .venv/bin/python -m dags.table2 --bundles $D
 description = "Phase 8: mise run ablations -- {stream,albedo,hue,donor,cka} --ckpt ... --bundle ..."
 run = "nix develop path:. --command .venv/bin/python -m dags.ablations"
 
+[tasks.runpod-pack]
+description = "Pack committed main + timing-run data into dist/dags-runpod.tar (see docs/runpod.md)"
+run = "bash scripts/runpod/pack.sh"
+
 [tasks.build-rs]
 description = "Build the Rust extension into .venv (only once rust/dags-rs exists, after profiling)"
 run = '''
