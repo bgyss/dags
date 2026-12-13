@@ -99,7 +99,10 @@ run = "nix develop path:. --command .venv/bin/python -m dags.infer"
 [tasks.oidn]
 description = "Phase 7: OIDN baseline via Blender's compositor for the given bundles (outputs/oidn/)"
 run = "nix develop path:. --command .venv/bin/python -m dags.baselines.oidn"
-# all held-out bundles: mise run oidn -- $DAGS_HELDOUT
+
+[tasks.oidn-heldout]
+description = "Phase 7: OIDN on every held-out bundle ($DAGS_HELDOUT, split by the task's sh)"
+run = "nix develop path:. --command .venv/bin/python -m dags.baselines.oidn $DAGS_HELDOUT"
 
 [tasks.table2]
 description = "Phase 7: Table 2 on the held-out bundles, written into docs/results.md"

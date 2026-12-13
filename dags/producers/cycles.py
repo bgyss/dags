@@ -127,6 +127,7 @@ def render_raw(
     res: tuple[int, ...] = (512,),
     gt_spp: int = 1024,
     motion: str = "slow",
+    motion_scale: float = 1.0,
     seed: int = 0,
     gt_seed: int = 7919,
     device: str = "GPU",
@@ -149,7 +150,7 @@ def render_raw(
     cmd += ["--setup", json.dumps(setup)]
     cmd += ["--raw", str(raw), "--frames", str(frames), "--res", *map(str, res)]
     cmd += ["--gt-spp", str(gt_spp), "--motion", motion, "--seed", str(seed), "--device", device]
-    cmd += ["--gt-seed", str(gt_seed)]
+    cmd += ["--gt-seed", str(gt_seed), "--motion-scale", str(motion_scale)]
     if scene == "procedural" or (path is None):
         cmd.append("--procedural")
     if keep_camera_animation:
@@ -172,6 +173,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--res", type=int, nargs="+", default=[512])
     p.add_argument("--gt-spp", type=int, help="default: the scene's gt_spp in scenes.yaml, else 1024")
     p.add_argument("--motion", choices=["static", "slow", "fast"], default="slow")
+    p.add_argument(
+        "--motion-scale",
+        type=float,
+        default=1.0,
+        help="step-size multiplier (small rooms need < 1 for 'fast')",
+    )
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--gt-seed", type=int, default=7919)
     p.add_argument("--device", choices=["GPU", "CPU"], default="GPU")
@@ -191,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
             res=tuple(a.res),
             gt_spp=a.gt_spp,
             motion=a.motion,
+            motion_scale=a.motion_scale,
             seed=a.seed,
             gt_seed=a.gt_seed,
             device=a.device,

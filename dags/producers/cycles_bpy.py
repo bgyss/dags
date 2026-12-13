@@ -39,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--res", type=int, nargs="+", default=[512])
     p.add_argument("--gt-spp", type=int, default=1024)
     p.add_argument("--motion", choices=sorted(MOTION), default="slow")
+    p.add_argument("--motion-scale", type=float, default=1.0, help="multiplies the preset's step sizes")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument(
         "--gt-seed", type=int, default=7919, help="sampling seed of the converged render (fixed per sequence)"
@@ -404,10 +405,10 @@ def _catmull_rom(p0, p1, p2, p3, t):
     )
 
 
-def animate_camera(cam, frames: int, motion: str, seed: int, first: int) -> None:
+def animate_camera(cam, frames: int, motion: str, seed: int, first: int, scale: float = 1.0) -> None:
     """Smooth random path around the camera's current pose. Keys every frame from first-1 to
     first+frames so the Vector pass (which looks one frame back and forward) sees the same path."""
-    step_t, step_r = MOTION[motion]
+    step_t, step_r = (v * scale for v in MOTION[motion])
     rng = random.Random(seed)
     base_loc = cam.matrix_world.to_translation()
     base_rot = cam.matrix_world.to_euler("XYZ")
@@ -479,7 +480,7 @@ def main() -> None:
         raise SystemExit("scene has no camera")
     first = scene.frame_start
     if not args.keep_camera_animation:
-        animate_camera(scene.camera, args.frames, args.motion, args.seed, first)
+        animate_camera(scene.camera, args.frames, args.motion, args.seed, first, args.motion_scale)
 
     raw = args.raw
     (raw / "1spp").mkdir(parents=True, exist_ok=True)
@@ -509,6 +510,7 @@ def main() -> None:
         "fps": scene.render.fps / scene.render.fps_base,
         "gt_spp": args.gt_spp,
         "motion": args.motion if not args.keep_camera_animation else "scene",
+        "motion_scale": args.motion_scale,
         "seed": args.seed,
         "gt_seed": args.gt_seed,
         "max_bounces": c.max_bounces,

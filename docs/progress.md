@@ -350,3 +350,35 @@ phase 8 model results), plus RGB↔X. The remote order is in the phase 4 entry. 
 
 **Next:** data scale-up (more held-out scenes, including fast motion and glossy materials), then the remote runs.
 Phase 9 (integration) waits on phase 6 as planned.
+
+### 2026-12-13: harder held-out set, RunPod runbook
+
+**Built**
+- **Four eval-split scenes** in `configs/scenes.yaml`: Sibenik cathedral, Greg Ward's conference room and
+  the "salle de bain" bathroom (checksummed downloads), plus a gloss variant of the fireplace room. A test
+  enforces that no eval scene reuses training geometry.
+- **New render-script setup keys:**
+  - `scale`, `lights`;
+  - `opaque_materials` (Blender's OBJ importer made Sibenik's stone see-through);
+  - `transparent_materials` (window glass);
+  - `gloss` (roughness, specular, metallic and colour overrides that keep the roughness AOV consistent);
+  - `--motion-scale`.
+  The material overrides are tested inside Blender.
+- **Table 2:** a per-scene grid. `DAGS_HELDOUT` in `mise.toml` drives `table2`, `oidn-heldout` and
+  `cache-relit`.
+- **RunPod:** `docs/runpod.md` and `scripts/runpod/` (pack, about one hour of smoke and timing runs on one
+  H100, cost summary). `docs/compute.md` compares GPU rental and purchase prices.
+
+**Measured**
+- **Seven held-out bundles.** Motion, convergence and warp checks are in the `docs/results.md` protocol
+  table. Two GT seeds agree to 41–48 dB at the chosen spp.
+- **Cathedral warp check:** it sits at 34 dB because even the noise-free albedo warps at only 34.8 dB (texture
+  resampling). The motion vectors match the camera to 0.0008 px.
+- **Table 2 on all seven bundles:**
+  - OIDN averages 35.2 dB (33.4–36.8); harder scenes cost it only about 2 dB.
+  - R's tLP rises tenfold on fast motion (0.048–0.054 against 0.004–0.010 when slow). The stabilizer, trained
+    only on slow bundles, needs fast-motion training data.
+
+**Next:** run the RunPod timing run (`docs/runpod.md`). Render fast-motion training bundles and retrain the
+stabilizer on them. Then, if the timing run looks good, start the small local 256² noise-vs-relit runs or the
+remote runs.

@@ -6,8 +6,29 @@ its rows are pending. Baselines, metrics and the protocol are implemented and ru
 
 ## Protocol (all methods identical)
 
-- **Held-out scenes:** the paper uses nine. We currently have **one** truly held-out scene (`fireplace_room_slow`,
-  512², 12 frames, slow camera motion). The other bundles were used to train the stabilizer.
+- **Held-out scenes:** the paper uses nine. We have **seven held-out bundles** from four eval-split scenes
+  (`$DAGS_HELDOUT` in `mise.toml`), all 512². No training bundle shares geometry with them, and a test enforces
+  this.
+
+  | Bundle | Frames | Mean motion (px/frame) | Why it is there | GT spp | Warp check (GT / albedo) |
+  |---|---|---|---|---|---|
+  | fireplace_room_slow | 12 | about 1.5 | the original held-out room | 1024 | pass |
+  | fireplace_room_fast | 16 | 9.3 (5–14) | faster motion, mirror and fireplace glass (`--motion fast --motion-scale 0.5`) | 1024 | 34.1 (min 21.1) / 39.5 |
+  | fireplace_room_glossy_slow | 16 | 1.6 | floor, wood and panels at roughness 0.07, metallic mirror | 2048 | 40.9 / 38.4 |
+  | conference_fast | 16 | 14.5 (4–99) | different layout, near-camera chairs | 4096 | 39.9 / 39.1 |
+  | salle_de_bain_slow | 16 | 1.7 | glossy tiles, mirror, small emitter | 4096 | 40.3 / 40.3 |
+  | sibenik_slow | 16 | 1.2 | cathedral: very different depth layout | 2048 | 34.1 / 34.8 |
+  | sibenik_fast | 16 | 6.1 | the same, faster | 2048 | 34.0 / 35.1 |
+
+  - **Reference convergence:** two GT seeds agree to 41–48 dB at the chosen spp (conference: 34.9 dB at 1024,
+    so it uses 4096).
+  - **Cathedral warp check:** it sits just under the 35 dB bar because even the noise-free albedo scores only
+    34.8 dB: bilinear warping blurs the fine marble and stone textures. Motion vectors match the camera to
+    0.0008 px, so this is a check limit, not an error.
+  - **fireplace_room_fast:** its low worst-frame GT warp comes from view-dependent reflections (mirror,
+    fireplace glass), which a warp cannot reproduce; the albedo passes.
+  - **Motion scale:** the `fast` preset at full scale drove the small fireplace room's camera up to 400 px per
+    frame as it neared a wall, so that clip uses `--motion-scale 0.5`.
 - **Exposure gain:** each output frame is scaled by the least-squares scalar `k = ⟨o, g⟩ / ⟨o, o⟩` against GT in
   linear space before any metric is computed (the paper's Table 2 protocol). Raw, ungained values are kept in
   `runs/table2.json`.
@@ -26,25 +47,44 @@ Paper (nine scenes): DAGS 28.2 dB PSNR / .933 MS-SSIM / .107 LPIPS against the n
 outputs exist (`dags.infer render`, `dags.baselines.rgbx.render_bundle`).
 
 <!-- table2:begin -->
-Held-out scenes (1): fireplace_room_slow. Exposure-gain-corrected; raw values in `runs/table2.json`.
+Held-out scenes (7): fireplace_room_slow, fireplace_room_fast, fireplace_room_glossy_slow, conference_fast, salle_de_bain_slow, sibenik_slow, sibenik_fast. Exposure-gain-corrected; raw values in `runs/table2.json`.
 
 | Method | PSNR↑ | MS-SSIM↑ | LPIPS↓ | ΔE00↓ | E_warp↓ | tLP↓ |
 |---|---|---|---|---|---|---|
-| 1 spp | 14.45 | 0.702 | 0.744 | 6.60 | 37.100 | 0.0950 |
-| OIDN | **35.86** | **0.991** | **0.036** | **0.70** | **0.183** | 0.0105 |
-| R (relit prior) | 21.11 | 0.834 | 0.351 | 5.68 | 0.479 | **0.0036** |
+| 1 spp | 10.81 | 0.569 | 1.033 | 20.68 | 83.991 | 0.1239 |
+| OIDN | **35.18** | **0.980** | **0.061** | **1.07** | **0.604** | **0.0174** |
+| R (relit prior) | 22.20 | 0.814 | 0.391 | 4.72 | 1.273 | 0.0295 |
+
+Per scene (PSNR / LPIPS / tLP):
+
+| Scene | 1 spp | OIDN | R (relit prior) |
+|---|---|---|---|
+| fireplace_room_slow | 14.45 / 0.744 / 0.0950 | **35.86** / 0.036 / 0.0105 | 21.11 / 0.351 / 0.0036 |
+| fireplace_room_fast | 14.47 / 0.747 / 0.0838 | **36.75** / 0.042 / 0.0094 | 19.80 / 0.379 / 0.0481 |
+| fireplace_room_glossy_slow | 14.80 / 0.718 / 0.0931 | **36.78** / 0.034 / 0.0116 | 24.20 / 0.344 / 0.0085 |
+| conference_fast | 13.52 / 1.007 / 0.1509 | **35.60** / 0.103 / 0.0114 | 25.05 / 0.359 / 0.0494 |
+| salle_de_bain_slow | 5.36 / 1.453 / 0.1457 | **33.39** / 0.088 / 0.0308 | 25.36 / 0.399 / 0.0331 |
+| sibenik_slow | 6.66 / 1.274 / 0.1827 | **33.91** / 0.059 / 0.0296 | 19.87 / 0.451 / 0.0095 |
+| sibenik_fast | 6.44 / 1.289 / 0.1161 | **33.97** / 0.061 / 0.0187 | 20.02 / 0.457 / 0.0543 |
 <!-- table2:end -->
 
-**Reading the local table (2026-12-12).**
-- **OIDN is very strong here (35.9 dB).** Our auxiliary buffers come from the converged render (noise-free
-  albedo and normals), and the camera moves slowly through simple interiors. These are close to ideal
-  conditions for OIDN. The paper's DAGS reaches 28.2 dB on its scenes, so beating OIDN on PSNR may be out of
-  reach on this kind of data. The paper's comparison is more about perceptual metrics (LPIPS) and the
-  stability that comes from conditioning. Treat this as the bar our remote run has to clear, and an argument
-  for harder held-out scenes (fast motion, glossy surfaces, deforming geometry).
-- **R** is coarse by design (facets cap it at about 21 dB) but is the most temporally stable signal (tLP 0.0036,
-  versus 0.0105 for OIDN), which is what the paper uses it for.
-- **1 spp**'s huge E_warp (37.1) is Monte Carlo noise, not misalignment.
+**Reading the local table (2026-12-12, seven held-out bundles).**
+- **OIDN stays very strong even on the harder set: 33.4–36.8 dB, 35.2 dB on average.** The harder scenes
+  lower it by only about 2 dB (bathroom and cathedral). Our auxiliary buffers come from the converged render
+  (noise-free albedo and normals), which is close to ideal for OIDN; a game engine's G-buffer would be the
+  same. Glossy surfaces did not hurt it (glossy fireplace 36.8 dB). Fast motion costs nothing per frame,
+  since OIDN is per-frame. Its temporal metrics worsen on the hard scenes (tLP 0.03 on the bathroom and
+  slow cathedral, versus 0.01 on the fireplace). The paper's DAGS reaches 28.2 dB on its own scenes, so on
+  this data the realistic case for DAGS is perceptual quality and temporal stability, not PSNR against OIDN.
+- **The stabilizer's prior R does not handle fast motion.** Its tLP is 0.004–0.010 on slow bundles but
+  0.048–0.054 on the three fast ones, worse than OIDN there. The stabilizer was trained only on slow
+  bundles, and its recurrent state is warped by the motion field, so large motion and disocclusions break its
+  history. Before the remote run, train it on fast-motion bundles too: this is a data fix, and it matters
+  because the paper's high-motion scenes are where the conditioning should pay off.
+- **R** is coarse by design (facets cap it at about 20–25 dB).
+- **1 spp** collapses to 5–7 dB on the bathroom and cathedral: a few very bright fireflies (small emitter,
+  sun through windows) dominate the least-squares exposure gain. Its huge E_warp is Monte Carlo noise, not
+  misalignment.
 
 ## Table 1 left: flow source (phase 5)
 
