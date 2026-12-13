@@ -195,3 +195,23 @@ def test_train_resumes_from_checkpoint(tmp_path):
     cfg["steps"] = 3
     log = train(cfg)["log"]
     assert [r["step"] for r in log if "loss" in r][-1] == 3 and len(log) == len(first) + 1
+
+
+def test_random_crop_keeps_pixels_and_latents_registered():
+    import numpy as np
+
+    from dags.train import LATENT_FACTOR, random_crop
+
+    h = w = 4  # latent cells -> 64x64 pixels
+    # Encode each cell's (row, col) in both a latent and a pixel buffer so we can check registration.
+    rows = torch.arange(h).view(h, 1).expand(h, w).float()
+    cols = torch.arange(w).view(1, w).expand(h, w).float()
+    z = torch.stack([rows, cols]).unsqueeze(0).repeat(3, 1, 1, 1)
+    px = z.repeat_interleave(LATENT_FACTOR, -1).repeat_interleave(LATENT_FACTOR, -2)
+    b = {"z_gt": z, "albedo": px}
+    out = random_crop(b, 2 * LATENT_FACTOR, np.random.default_rng(0))
+    assert out["z_gt"].shape == (3, 2, 2, 2) and out["albedo"].shape == (3, 2, 32, 32)
+    pooled = out["albedo"][..., ::LATENT_FACTOR, ::LATENT_FACTOR]
+    assert torch.equal(pooled, out["z_gt"])
+    with pytest.raises(ValueError):
+        random_crop(b, 24, np.random.default_rng(0))

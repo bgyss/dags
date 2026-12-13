@@ -1,0 +1,38 @@
+# Local M1 run: the noise-source recipe on 256x256 crops of the six training bundles (3 slow + 3 fast,
+# 80 frames). Crops are aligned random 16x16-latent windows of the cached 512^2 latents (`crop`), so no
+# re-encoding. Eval uses full 512^2 held-out frames. Measured 5.2 s/step (16 GB) on the M1 Max, about 12 h
+# for 8000 steps (13.4 s/step with the full 512-token prompt). A data and pipeline check, not a paper-scale
+# result.
+backbone: flux2
+source: noise
+source_jitter: 0.0
+train_bundles:
+  - data/bundles/proc_slow
+  - data/bundles/breakfast_room_slow_8k
+  - data/bundles/living_room_slow
+  - data/bundles/proc_fast
+  - data/bundles/breakfast_room_fast
+  - data/bundles/living_room_fast
+eval_bundles: [data/bundles/fireplace_room_slow]
+latents: latents
+relit_cache: relit_cache
+prompt_cache: cache/prompt_embeds.pt
+prompt_tokens: 64          # local speed knob: first 64 of the 512 right-padded tokens; remote runs keep 512
+crop: 256
+steps: 8000
+batch: 4
+lr_encoders: 1.0e-4
+lr_scales: 1.0e-3
+weight_decay: 1.0e-2
+ema: 0.999
+bf16: true
+grad_checkpointing: false
+sigma: logit_normal
+sigma_shift_mu: null
+grad_clip: 1.0
+log_every: 50
+save_every: 250
+eval_every: 2000
+eval_steps: [4, 8]
+seed: 0
+out: runs/train_noise_256_local

@@ -425,3 +425,30 @@ remote runs.
 
 **Next:** unchanged: RunPod timing run, then local 256² or remote runs. Switching the default to v2 (re-run
 `cache-relit` and Table 2, re-pack) is cheap but optional given the small difference.
+
+## 2026-12-13: local 256² noise run (M1 Max)
+
+**Built**
+- `crop` in `dags.train`: per-sample random 256×256 crops aligned to the 16-pixel latent grid, cut from the
+  cached 512² latents and pixel buffers together (tested for registration), so nothing is re-encoded.
+- `prompt_tokens`: keeps only a prefix of the 512 right-padded prompt tokens. The pipeline attends to all 512,
+  so this slightly changes the frozen text conditioning; local runs only. Inference picks it up from the
+  checkpoint's config.
+- Relit cache (stabilizer v1) and VAE latents for the three fast training bundles.
+- `configs/train_noise_256_local.yaml`: noise source, 6 training bundles (80 frames), batch 4, 8000 steps, no
+  gradient checkpointing, 64 prompt tokens, eval on full 512² fireplace_room_slow at 4 and 8 Euler steps
+  every 2000 steps.
+
+**Measured (timing, M1 Max 64 GB)**
+
+| Setup | s/step (batch 4) | MPS memory |
+|---|---|---|
+| 256² crops, 512 prompt tokens | 13.4 | 30.7 GB |
+| 256² crops, 64 prompt tokens | 5.2 | 16.4 GB |
+
+At 256² there are 256 image tokens, so the 512 padded text tokens were two-thirds of the sequence. 8000 steps
+≈ 12 h plus four evals.
+
+**Running:** `nohup caffeinate -i .venv/bin/python -m dags.train configs/train_noise_256_local.yaml`, log in
+`runs/train_noise_256_local/train.out`; re-running the same command resumes from `last.pt` (saved every 250
+steps).

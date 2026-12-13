@@ -64,6 +64,9 @@ def build_model(cfg: dict, device: str) -> Steered:
         dtype = torch.bfloat16 if cfg.get("bf16", True) else torch.float32
         transformer = flux2.load_transformer(dtype=dtype, device=device)
         p = prompt_cache.load(cfg["prompt_cache"])
+        if cfg.get("prompt_tokens"):  # local speed knob: keep a prefix of the right-padded 512 tokens
+            n = int(cfg["prompt_tokens"])
+            p = {**p, "prompt_embeds": p["prompt_embeds"][:, :n], "text_ids": p["text_ids"][:n]}
     else:
         raise ValueError(f"unknown backbone {cfg['backbone']!r}")
     if cfg.get("grad_checkpointing"):
@@ -152,6 +155,29 @@ def train_step(model, opt, b, x0, sigma, cfg, device) -> float:
         torch.nn.utils.clip_grad_norm_(params, cfg["grad_clip"])
     opt.step()
     return loss.item()
+
+
+LATENT_FACTOR = 16  # pixels per latent cell (FLUX.2 VAE /8 plus 2x2 patchify)
+
+
+def random_crop(b: dict, crop: int, rng: np.random.Generator) -> dict:
+    """Per-sample aligned random crop: `crop`×`crop` pixels and the matching latent window (keys `z_*`).
+    Offsets are multiples of LATENT_FACTOR so pixel buffers and latents stay registered."""
+    if crop % LATENT_FACTOR:
+        raise ValueError(f"crop {crop} must be a multiple of {LATENT_FACTOR}")
+    lc = crop // LATENT_FACTOR
+    h, w = b["z_gt"].shape[-2:]
+    if lc > h or lc > w:
+        raise ValueError(f"crop {crop} is larger than the {h * LATENT_FACTOR}x{w * LATENT_FACTOR} frames")
+    n = b["z_gt"].shape[0]
+    ys, xs = rng.integers(0, h - lc + 1, size=n), rng.integers(0, w - lc + 1, size=n)
+    out = {}
+    for k, v in b.items():
+        f = 1 if k.startswith("z_") else LATENT_FACTOR
+        out[k] = torch.stack(
+            [v[i, ..., ys[i] * f : (ys[i] + lc) * f, xs[i] * f : (xs[i] + lc) * f] for i in range(n)]
+        )
+    return out
 
 
 def source_for(cfg: dict, b: dict, gen: torch.Generator) -> torch.Tensor:
@@ -260,7 +286,10 @@ def train(cfg: dict) -> dict:
     losses = []
     for step in range(step0 + 1, cfg["steps"] + 1):
         idx = rng.choice(n_frames, size=cfg["batch"], replace=n_frames < cfg["batch"])
-        b = {k: v.to(device) for k, v in ds.batch(idx).items()}
+        b = ds.batch(idx)
+        if cfg.get("crop") and fixed is None:
+            b = random_crop(b, int(cfg["crop"]), rng)
+        b = {k: v.to(device) for k, v in b.items()}
         for k in cfg.get("drop_buffers", []):  # albedo ablation: train without the buffer
             b[k] = torch.zeros_like(b[k])
         if fixed is not None:
