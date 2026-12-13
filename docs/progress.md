@@ -382,3 +382,46 @@ Phase 9 (integration) waits on phase 6 as planned.
 **Next:** run the RunPod timing run (`docs/runpod.md`). Render fast-motion training bundles and retrain the
 stabilizer on them. Then, if the timing run looks good, start the small local 256² noise-vs-relit runs or the
 remote runs.
+
+## 2026-12-13: fast-motion training bundles, stabilizer retrain
+
+**Built**
+- **Three fast-motion training bundles** (16 frames, `--motion fast`, scale 1.0, seeds 21–23):
+
+  | Bundle | Mean motion (min–max) | EPE vs camera | GT warp (min) | Render |
+  |---|---|---|---|---|
+  | proc_fast | 12.1 px (4.6–17.2) | 0.0020 px | 38.79 dB (38.00) | 7 min |
+  | living_room_fast | 14.1 px (7.2–18.4) | 0.0044 px | 38.83 dB (38.08) | 8 min |
+  | breakfast_room_fast | 7.0 px (1.8–12.0) | 0.0024 px | 37.80 dB (37.44) | 43 min (8192 spp) |
+
+  All pass the 35 dB warp check.
+- **Stabilizer v2:** the same 4000-step recipe on all six training bundles (3 slow + 3 fast), 8.4 min on the
+  M1 Max, saved to `checkpoints/stabilizer_v2.pt`. v1 (`checkpoints/stabilizer/stabilizer.pt`) is unchanged
+  and is still what `cache-relit`, Table 2 and the RunPod pack use.
+
+**Measured** (`train_stabilizer evaluate` on the seven held-out bundles, `runs/stabilizer_v2/`)
+
+| Bundle | E_warp(R)×10³ v1 → v2 | tLP(R) v1 → v2 | tLP of facets(GT) | PSNR(R) v1 → v2 |
+|---|---|---|---|---|
+| fireplace_room_slow | 0.518 → 0.487 | 0.0031 → 0.0036 | 0.0027 | 23.31 → 23.30 |
+| fireplace_room_fast | 1.180 → 1.142 | 0.0449 → 0.0467 | 0.0304 | 22.97 → 22.95 |
+| fireplace_room_glossy_slow | 0.738 → 0.675 | 0.0083 → 0.0085 | 0.0035 | 24.66 → 24.23 |
+| conference_fast | 1.242 → 1.187 | 0.0489 → 0.0514 | 0.0207 | 24.22 → 24.33 |
+| salle_de_bain_slow | 0.622 → 0.571 | 0.0312 → 0.0256 | 0.0055 | 26.49 → 26.58 |
+| sibenik_slow | 1.435 → 1.433 | 0.0095 → 0.0096 | 0.0109 | 19.99 → 19.94 |
+| sibenik_fast | 2.649 → 2.639 | 0.0547 → 0.0547 | 0.0614 | 20.14 → 20.08 |
+| **mean** | **1.198 → 1.162** | **0.0287 → 0.0286** | | **23.11 → 23.06** |
+
+- **Fast-motion data did not fix fast-motion tLP.** v2 lowers E_warp by 3 % everywhere and passes the
+  phase 3 go/no-go on the held-out set (v1 missed E_warp(R) < facets(blur(I1)) on the glossy fireplace, 0.738
+  vs 0.713), but tLP is unchanged.
+- **Most of the fast-motion tLP belongs to the target, not the stabilizer.** facets(GT), the representation R
+  is trained to reproduce, already has tLP 0.02–0.06 on the fast bundles against 0.003–0.011 when slow; on
+  Sibenik R is below it. The previous entry's reading ("needs fast-motion training data") was wrong. Remaining
+  headroom is on conference_fast (R 0.051 vs target 0.021) and fireplace_room_fast, where history *raises*
+  tLP (−37 % "reduction"): the recurrent blend lags at 9 px/frame past mirror reflections.
+- Lowering fast-motion tLP would need a change to the facet representation (or to how it is quantized under
+  motion), not more data. DAGS consumes R only as a flow source, so this mainly limits the relit arm.
+
+**Next:** unchanged: RunPod timing run, then local 256² or remote runs. Switching the default to v2 (re-run
+`cache-relit` and Table 2, re-pack) is cheap but optional given the small difference.
