@@ -94,6 +94,25 @@ def markdown_table(means: dict[str, dict], mode: str = "gain") -> str:
     return "\n".join([head, sep, *rows])
 
 
+def per_scene_table(per_scene: dict[str, dict], mode: str = "gain") -> str:
+    """Scene x method grid of PSNR / LPIPS / tLP, best PSNR per scene in bold."""
+    methods = list(next(iter(per_scene.values())))
+    rows = ["| Scene | " + " | ".join(methods) + " |", "|---" * (len(methods) + 1) + "|"]
+    for scene, res in per_scene.items():
+        best = max(res[m][mode]["psnr"] for m in methods if m in res)
+        cells = []
+        for m in methods:
+            if m not in res:
+                cells.append("—")
+                continue
+            r = res[m][mode]
+            psnr = f"{r['psnr']:.2f}"
+            psnr = f"**{psnr}**" if r["psnr"] == best and len(methods) > 1 else psnr
+            cells.append(f"{psnr} / {r['lpips']:.3f} / {r['tlp']:.4f}")
+        rows.append(f"| {scene} | " + " | ".join(cells) + " |")
+    return "\n".join(rows)
+
+
 def write_results(path: Path, block: str) -> None:
     text = path.read_text() if path.exists() else "# Results\n\n"
     if BEGIN in text and END in text:
@@ -141,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
             f"Held-out scenes ({len(per_scene)}): {scenes}. Exposure-gain-corrected; raw values in "
             f"`{args.json}`.\n\n{table}"
         )
+        if len(per_scene) > 1:
+            block += f"\n\nPer scene (PSNR / LPIPS / tLP):\n\n{per_scene_table(per_scene)}"
         write_results(Path(args.write_results), block)
     return 0
 

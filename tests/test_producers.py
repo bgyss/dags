@@ -169,3 +169,90 @@ def test_fetch_scenes_verifies_checksum_and_refuses_zip_slip(tmp_path):
     with pytest.raises(RuntimeError, match="unsafe"):
         fetch("evil", {"url": evil.as_uri(), "sha256": d, "file": "evil/x.obj"}, root=tmp_path / "s")
     assert not (tmp_path / "s" / "escape.obj").exists()
+
+
+def test_scene_registry_keeps_eval_geometry_out_of_training():
+    import yaml
+
+    scenes = yaml.safe_load(cycles.SCENES_YAML.read_text())
+    train = {c["file"] for c in scenes.values() if c.get("split") == "train" and "file" in c}
+    evals = {n: c for n, c in scenes.items() if c.get("split") == "eval"}
+    assert {"fireplace_room", "sibenik", "conference", "salle_de_bain", "fireplace_room_glossy"} <= set(evals)
+    for name, c in evals.items():
+        assert c["file"] not in train, f"{name} reuses training geometry {c['file']}"
+    for name, c in scenes.items():
+        assert "license" in c, name
+        if "url" in c:
+            assert len(c["sha256"]) == 64, name
+
+
+OVERRIDE_PROBE = """
+import json, sys
+sys.path.insert(0, sys.argv[-2])
+import bpy
+import cycles_bpy
+
+def make(name):
+    mat = bpy.data.materials.new(name)
+    if bpy.app.version < (5, 0, 0):
+        mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tex = nt.nodes.new("ShaderNodeTexNoise")
+    nt.links.new(tex.outputs["Fac"], bsdf.inputs["Roughness"])
+    nt.links.new(tex.outputs["Fac"], bsdf.inputs["Alpha"])
+    return bsdf
+
+floor, glass, wall = make("room:Floor"), make("staklo_plavo"), make("Wall")
+cycles_bpy._override_materials({
+    "opaque_materials": ["*"],
+    "transparent_materials": ["staklo"],
+    "gloss": [{"materials": ["Floor"], "roughness": 0.05, "specular": 0.6},
+              {"materials": ["Wall"], "roughness": 0.01, "metallic": 1.0, "color": [0.9, 0.8, 0.7]}],
+})
+out = {}
+for key, b in (("floor", floor), ("glass", glass), ("wall", wall)):
+    i = b.inputs
+    out[key] = dict(
+        rough=i["Roughness"].default_value, rough_linked=i["Roughness"].is_linked,
+        alpha=i["Alpha"].default_value, alpha_linked=i["Alpha"].is_linked,
+        spec=i["Specular IOR Level"].default_value, metal=i["Metallic"].default_value,
+        color=list(i["Base Color"].default_value)[:3],
+    )
+open(sys.argv[-1], "w").write(json.dumps(out))
+"""
+
+
+@pytest.mark.blender
+@pytest.mark.skipif(_blender() is None, reason="no Blender (set DAGS_BLENDER)")
+def test_material_overrides_in_blender(tmp_path):
+    import subprocess
+
+    script, out = tmp_path / "probe.py", tmp_path / "out.json"
+    script.write_text(OVERRIDE_PROBE)
+    bpy_dir = str(cycles.BPY_SCRIPT.parent)
+    r = subprocess.run(
+        [
+            _blender(),
+            "-b",
+            "--factory-startup",
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(script),
+            "--",
+            bpy_dir,
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    got = json.loads(out.read_text())
+    assert got["floor"]["rough"] == pytest.approx(0.05) and not got["floor"]["rough_linked"]
+    assert got["floor"]["spec"] == pytest.approx(0.6)
+    assert got["floor"]["alpha"] == 1.0 and not got["floor"]["alpha_linked"]  # opaque wins
+    assert got["glass"]["alpha"] == 0.0 and not got["glass"]["alpha_linked"]  # transparent after opaque
+    assert got["glass"]["rough_linked"]  # no gloss spec matched: texture link kept
+    assert got["wall"]["metal"] == 1.0 and got["wall"]["rough"] == pytest.approx(0.01)
+    assert got["wall"]["color"] == pytest.approx([0.9, 0.8, 0.7])

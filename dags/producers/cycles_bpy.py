@@ -186,11 +186,11 @@ def build_procedural_room() -> None:
 # --- imported scenes and per-scene setup -------------------------------------------------------------
 
 
-def import_obj(path: Path) -> list[str]:
-    """Import an OBJ+MTL into an empty scene; relink textures whose MTL paths use backslashes or
-    differ in case. Returns the names of images that still could not be found."""
+def import_obj(path: Path, scale: float = 1.0) -> list[str]:
+    """Import an OBJ+MTL into an empty scene (scaled by `scale` to metres); relink textures whose MTL
+    paths use backslashes or differ in case. Returns the names of images that still could not be found."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.wm.obj_import(filepath=str(path))
+    bpy.ops.wm.obj_import(filepath=str(path), global_scale=scale)
     root = path.parent
     index = {f.name.lower(): f for f in root.rglob("*") if f.is_file()}
     missing = []
@@ -243,6 +243,19 @@ def apply_setup(scene, setup: dict) -> None:
         bg = world.node_tree.nodes.get("Background")
         bg.inputs["Color"].default_value = (*k.get("color", (0.6, 0.75, 1.0)), 1.0)
         bg.inputs["Strength"].default_value = k.get("strength", 1.0)
+    for spec in setup.get("lights", []):
+        bpy.ops.object.light_add(type=spec.get("type", "POINT"), location=spec["location"])
+        light = bpy.context.active_object
+        light.data.energy = spec.get("energy", 100.0)
+        light.data.color = spec.get("color", (1.0, 1.0, 1.0))
+        if "size" in spec:
+            light.data.size = spec["size"]  # AREA: edge length; POINT: radius via shadow_soft_size
+        if "radius" in spec:
+            light.data.shadow_soft_size = spec["radius"]
+        if "look_at" in spec:
+            d = Vector(spec["look_at"]) - Vector(spec["location"])
+            light.rotation_euler = d.to_track_quat("-Z", "Y").to_euler("XYZ")
+    _override_materials(setup)
     if "emission_scale" in setup:
         for mat in bpy.data.materials:
             for n in mat.node_tree.nodes if mat.node_tree else []:
@@ -250,6 +263,55 @@ def apply_setup(scene, setup: dict) -> None:
                     n.inputs["Emission Strength"].default_value *= setup["emission_scale"]
     # matrix_world is stale until the depsgraph updates; animate_camera reads it.
     bpy.context.view_layer.update()
+
+
+def _principled(mat):
+    nt = mat.node_tree
+    return [n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"] if nt else []
+
+
+def _matches(name: str, patterns) -> bool:
+    return any(p == "*" or p.lower() in name.lower() for p in patterns)
+
+
+def _override_materials(setup: dict) -> None:
+    """Material overrides for imported scenes, applied in this order.
+
+    opaque_materials: [substrings or "*"]. Alpha 1 and no transmission. Blender's OBJ importer reads
+        some MTLs (e.g. "Tr 0" in Sibenik) as see-through.
+    transparent_materials: [substrings]. Alpha 0, so light passes straight through, e.g. window glass
+        that the importer turns opaque black.
+    gloss: one spec or a list of {materials: [substrings or "*"], roughness, specular, metallic, color}.
+        Unlinks any roughness texture and sets a constant roughness, so held-out scenes can carry glossy
+        reflections that OBJ/MTL (Ns) imports lose. The roughness AOV reads the same input.
+    """
+    gloss = setup.get("gloss", [])
+    gloss = [gloss] if isinstance(gloss, dict) else gloss
+    opaque = setup.get("opaque_materials", [])
+    clear = setup.get("transparent_materials", [])
+
+    def force(mat, bsdf, key, value):
+        for link in list(bsdf.inputs[key].links):
+            mat.node_tree.links.remove(link)
+        bsdf.inputs[key].default_value = value
+
+    for mat in bpy.data.materials:
+        for bsdf in _principled(mat):
+            if _matches(mat.name, opaque):
+                force(mat, bsdf, "Alpha", 1.0)
+                force(mat, bsdf, "Transmission Weight", 0.0)
+            if _matches(mat.name, clear):
+                force(mat, bsdf, "Alpha", 0.0)
+            for spec in gloss:
+                if not _matches(mat.name, spec.get("materials", ["*"])):
+                    continue
+                force(mat, bsdf, "Roughness", spec.get("roughness", 0.08))
+                if "specular" in spec:
+                    force(mat, bsdf, "Specular IOR Level", spec["specular"])
+                if "metallic" in spec:
+                    force(mat, bsdf, "Metallic", spec["metallic"])
+                if "color" in spec:  # e.g. a mirror whose MTL Kd is black
+                    force(mat, bsdf, "Base Color", (*spec["color"], 1.0))
 
 
 # --- render configuration ------------------------------------------------------------------------------
@@ -403,7 +465,7 @@ def main() -> None:
     if args.procedural:
         build_procedural_room()
     elif args.obj:
-        missing_textures = import_obj(args.obj)
+        missing_textures = import_obj(args.obj, scale=json.loads(args.setup).get("scale", 1.0))
     scene = bpy.context.scene
     setup = json.loads(args.setup)
     apply_setup(scene, setup)

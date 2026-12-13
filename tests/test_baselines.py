@@ -12,7 +12,7 @@ import torch
 
 from dags.baselines.rgbx import load_pipeline, normalize_irradiance, output_to_linear, prepare_inputs
 from dags.data.transforms import luminance
-from dags.table2 import BEGIN, END, markdown_table, write_results
+from dags.table2 import BEGIN, END, markdown_table, per_scene_table, write_results
 
 
 def _blender() -> str | None:
@@ -109,3 +109,11 @@ def test_write_results_replaces_block(tmp_path):
     text = p.read_text()
     assert "old" not in text and "new table" not in text and text.count("newer table") == 1
     assert text.startswith("# R") and text.rstrip().endswith("after")
+
+
+def test_per_scene_table_bolds_best_psnr_and_marks_missing():
+    t = per_scene_table({"s1": {"A": _m(30.0, 0.2), "B": _m(25.0, 0.1)}, "s2": {"A": _m(20.0, 0.3)}})
+    lines = t.splitlines()
+    assert lines[0] == "| Scene | A | B |"
+    assert "**30.00** / 0.200 / 0.0100" in lines[2] and "25.00 / 0.100" in lines[2]
+    assert lines[3].endswith("| — |")
