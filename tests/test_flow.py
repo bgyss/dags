@@ -190,6 +190,30 @@ def test_train_resumes_from_checkpoint(tmp_path):
         f"relit_cache={ROOT / 'relit_cache'}",
     ]
     cfg = load_config(ROOT / "configs/train_mock_overfit.yaml", over)
+    _check_resume(cfg, train)
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs MPS")
+def test_train_resumes_on_mps(tmp_path):
+    """Regression: the checkpoint loads to CPU; the EMA shadow must follow the model back to the device."""
+    from dags.train import load_config, train
+
+    over = [
+        f"out={tmp_path}",
+        "steps=2",
+        "batch=1",
+        "log_every=1",
+        "save_every=1",
+        "mock_dim=32",
+        "device=mps",
+        f"train_bundles=[{BUNDLE}]",
+        f"latents={ROOT / 'latents'}",
+        f"relit_cache={ROOT / 'relit_cache'}",
+    ]
+    _check_resume(load_config(ROOT / "configs/train_mock_overfit.yaml", over), train)
+
+
+def _check_resume(cfg, train):
     first = train(cfg)["log"]
     assert first[-1]["step"] == 2
     cfg["steps"] = 3

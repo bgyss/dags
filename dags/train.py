@@ -256,7 +256,7 @@ def train(cfg: dict) -> dict:
         ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         load_trainable_state(model, ck["model"])
         opt.load_state_dict(ck["opt"])
-        ema.shadow = ck["ema"]
+        ema.shadow = {k: v.to(device) for k, v in ck["ema"].items()}  # saved on-device, loaded to CPU
         step0, log = ck["step"], ck.get("log", [])
         print(f"resumed from {ckpt_path} at step {step0}", flush=True)
 
