@@ -452,3 +452,23 @@ At 256² there are 256 image tokens, so the 512 padded text tokens were two-thir
 **Running:** `nohup caffeinate -i .venv/bin/python -m dags.train configs/train_noise_256_local.yaml`, log in
 `runs/train_noise_256_local/train.out`; re-running the same command resumes from `last.pt` (saved every 250
 steps).
+
+**Result (finished 2026-12-14 00:34).** One crash at step ~2650 (macOS GPU watchdog, "Impacting Interactivity",
+while the Mac was in use), which exposed a resume bug on MPS (EMA shadow left on the CPU; fixed and tested).
+After the fix the run resumed from step 2500 and finished without further restarts: about 13.5 h of training
+in total, at 4.3–4.6 s/step.
+
+| Step | Train loss (mean of the 1000 steps before) | s_g / s_a mean | PSNR Euler 4 | PSNR Euler 8 |
+|---|---|---|---|---|
+| 2000 | 0.557 | 0.67 / 0.69 | 17.08 | 17.56 |
+| 4000 | 0.521 | 0.52 / 0.70 | 19.54 | 20.16 |
+| 6000 | 0.499 | 0.41 / 0.73 | 19.61 | 20.34 |
+| 8000 | 0.472 | 0.36 / 0.75 | 19.49 | 20.14 |
+
+PSNR is on the 12 full-512² fireplace_room_slow frames, tonemapped, without the Table 2 exposure-gain
+correction; the 1-spp input scores 14.46 dB on the same measure.
+- The pipeline trains end to end on real data: +5.7 dB over the 1-spp input at 8 Euler steps.
+- Held-out PSNR plateaus after step 4000 while the training loss keeps falling: with 80 frames from three
+  scenes the run is data-bound, not step-bound. More steps at this data size won't help.
+- The geometry scales fall steadily (0.36) while the appearance scales rise (0.75): the model leans on the
+  1-spp and albedo buffers more than on depth and normals.
