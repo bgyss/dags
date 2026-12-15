@@ -472,3 +472,30 @@ correction; the 1-spp input scores 14.46 dB on the same measure.
   scenes the run is data-bound, not step-bound. More steps at this data size won't help.
 - The geometry scales fall steadily (0.36) while the appearance scales rise (0.75): the model leans on the
   1-spp and albedo buffers more than on depth and normals.
+
+## 2026-12-14: more training clips (scene variants)
+
+**Built**
+- Five training variants in `configs/scenes.yaml`, chosen from preview renders:
+  - `procedural_b`, `procedural_c`: new views, plus a cool fill light and a warm area light;
+  - `living_room_b`, `living_room_c`: from the far end, and a high corner view with dimmer lamps and a warm
+    point light;
+  - `breakfast_room_b`: the original pose with a lower, more oblique sun. The window is this room's only bright
+    source, and the views tried away from it came out nearly black at 1 spp.
+- Ten 16-frame clips, a slow and a fast clip per variant (seeds 31–40), with relit cache (stabilizer v1) and
+  latents. Training data: 13 clips' worth of setups, 240 frames (was 80).
+
+**Measured**
+
+| Bundle | Mean motion (min–max) | GT warp (min) | Render |
+|---|---|---|---|
+| procedural_b_slow / fast | 1.7 / 14.7 px | 38.57 (37.81) / 39.41 (38.32) dB | 7 / 7 min |
+| procedural_c_slow / fast | 1.8 / 13.2 px | 39.33 (37.92) / 38.54 (37.89) dB | 7 / 8 min |
+| living_room_b_slow / fast | 1.1 / 9.7 px | 39.28 (38.49) / 37.89 (36.58) dB | 9 / 9 min |
+| living_room_c_slow / fast | 1.1 / 7.2 px | 39.86 (39.36) / 37.85 (37.35) dB | 9 / 9 min |
+| breakfast_room_b_slow / fast | 1.3 / 13.2 px | 38.80 (38.11) / 38.41 (37.98) dB | 45 / 45 min |
+
+All ten pass the 35 dB warp check; the motion vectors match the camera to ≤ 0.012 px.
+
+**Next:** a second local 256² run on all 16 training clips, to see whether three times the data lifts the
+~20 dB held-out plateau of the first run.
