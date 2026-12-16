@@ -520,3 +520,24 @@ PSNR as before (12 fireplace_room_slow frames at 512², no gain correction; 1 sp
   model leans less on the appearance buffers.
 - Reading: more data removed the early plateau but 8000 steps at 256² is too short to show a clear gain in
   PSNR. Extending run 2 (it resumes from `last.pt`) is the cheap way to find out.
+
+**Extension to 16000 steps** (resumed from step 8000; finished 2026-12-16, about 10 h, no restarts):
+
+| Step | Euler 4 / 8 PSNR | Latent MSE (Euler 8) | Train loss |
+|---|---|---|---|
+| 8000 | 19.95 / 20.15 | 0.630 | 0.48 |
+| 10000 | 19.81 / 19.95 | 0.594 | |
+| 12000 | 19.42 / 19.60 | 0.591 | |
+| 14000 | 19.83 / 20.03 | 0.587 | |
+| 16000 | 19.99 / **20.19** | 0.596 | 0.41 |
+
+- Held-out PSNR stays at 19.4–20.2 dB for twice the steps. Latent MSE improves until step 10000 and then
+  holds, while the training loss keeps falling (0.48 → 0.41): the extra steps go into fitting the training set.
+- Both local runs top out at about 20.2 dB, with 80 or 240 frames. Neither data nor steps is the limit of this
+  setup; the likely causes are what the local recipe changed: 256² crops against 512² evaluation, the
+  64-token prompt, and the noise source at 4–8 Euler steps (the paper's relit source starts much closer to
+  the target).
+- Both scales keep falling (s_g 0.28, s_a 0.27).
+
+**Next:** stop local noise-source runs. The informative next experiments are a local relit-source run (same
+recipe, `source: relit`) or the GPU runs at 512² with the full prompt.
