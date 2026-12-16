@@ -499,3 +499,24 @@ All ten pass the 35 dB warp check; the motion vectors match the camera to ≤ 0.
 
 **Next:** a second local 256² run on all 16 training clips, to see whether three times the data lifts the
 ~20 dB held-out plateau of the first run.
+
+## 2026-12-15: second local 256² run (240 frames)
+
+Same recipe as the first run, on all 16 training clips. Finished 2026-12-15 04:55, about 10 h, no restarts.
+PSNR as before (12 fireplace_room_slow frames at 512², no gain correction; 1 spp scores 14.46 dB).
+
+| Step | Run 1 (80 frames): Euler 4 / 8 | Run 2 (240 frames): Euler 4 / 8 | Latent MSE (Euler 8), run 1 → run 2 |
+|---|---|---|---|
+| 2000 | 17.08 / 17.56 | 16.36 / 16.94 | 0.928 → 0.912 |
+| 4000 | 19.54 / 20.16 | 18.00 / 18.33 | 0.737 → 0.722 |
+| 6000 | 19.61 / 20.34 | 19.65 / 19.90 | 0.672 → 0.649 |
+| 8000 | 19.49 / 20.14 | **19.95 / 20.15** | 0.651 → **0.630** |
+
+- Run 2 starts slower (more varied data) but has not plateaued: +0.3 dB from step 6000 to 8000 and still
+  falling latent MSE, where run 1 was flat after step 4000. At step 8000 it ties run 1 at 8 Euler steps, leads
+  by 0.5 dB at 4 steps, and has the lower latent error at both.
+- The training loss is noisier to compare (different data); both end near 0.47–0.48.
+- The appearance scales settle very differently: s_a 0.30 (run 1: 0.75), s_g 0.39 (0.36). With more scenes the
+  model leans less on the appearance buffers.
+- Reading: more data removed the early plateau but 8000 steps at 256² is too short to show a clear gain in
+  PSNR. Extending run 2 (it resumes from `last.pt`) is the cheap way to find out.
