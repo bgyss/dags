@@ -1,0 +1,47 @@
+# Local relit run: identical to train_noise_256_local_v2.yaml (16 training clips, 240 frames, 256^2 aligned
+# crops of the cached 512^2 latents, 64 prompt tokens, batch 4, 8000 steps) except the flow source: x0 is
+# the encoded relit prior R (stabilizer v1, relit_cache/) instead of noise, and eval adds 2 Euler steps.
+# Compares directly with the noise runs, which held at ~20.2 dB on the held-out fireplace room.
+backbone: flux2
+source: relit               # x0 = encode(tonemap(R)): the flow starts at the relit prior
+source_jitter: 0.0
+train_bundles:
+  - data/bundles/proc_slow
+  - data/bundles/breakfast_room_slow_8k
+  - data/bundles/living_room_slow
+  - data/bundles/proc_fast
+  - data/bundles/breakfast_room_fast
+  - data/bundles/living_room_fast
+  - data/bundles/procedural_b_slow
+  - data/bundles/procedural_b_fast
+  - data/bundles/procedural_c_slow
+  - data/bundles/procedural_c_fast
+  - data/bundles/living_room_b_slow
+  - data/bundles/living_room_b_fast
+  - data/bundles/living_room_c_slow
+  - data/bundles/living_room_c_fast
+  - data/bundles/breakfast_room_b_slow
+  - data/bundles/breakfast_room_b_fast
+eval_bundles: [data/bundles/fireplace_room_slow]
+latents: latents
+relit_cache: relit_cache
+prompt_cache: cache/prompt_embeds.pt
+prompt_tokens: 64          # local speed knob: first 64 of the 512 right-padded tokens; remote runs keep 512
+crop: 256
+steps: 8000
+batch: 4
+lr_encoders: 1.0e-4
+lr_scales: 1.0e-3
+weight_decay: 1.0e-2
+ema: 0.999
+bf16: true
+grad_checkpointing: false
+sigma: logit_normal
+sigma_shift_mu: null
+grad_clip: 1.0
+log_every: 50
+save_every: 250
+eval_every: 2000
+eval_steps: [2, 4, 8]
+seed: 0
+out: runs/train_relit_256_local
