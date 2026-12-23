@@ -541,3 +541,39 @@ PSNR as before (12 fireplace_room_slow frames at 512², no gain correction; 1 sp
 
 **Next:** stop local noise-source runs. The informative next experiments are a local relit-source run (same
 recipe, `source: relit`) or the GPU runs at 512² with the full prompt.
+
+## Local 256² relit-source run (2026-12-23)
+
+Config `configs/train_relit_256_local.yaml`: run 2's recipe (16 clips, 240 frames, 256² crops, 64 prompt
+tokens, batch 4, 8000 steps) with `source: relit`, so x0 is the encoded relit prior R from stabilizer v1.
+Ran 2026-12-22 22:58 to about 09:30 EST, 4.5–5.0 s/step, 17.6 GB, no restarts.
+
+| Step | Euler 2 / 4 / 8 PSNR | Latent MSE (Euler 2 / 8) |
+|---|---|---|
+| 2000 | 19.62 / 22.00 / 22.25 | 0.521 / 0.716 |
+| 4000 | 19.38 / 21.88 / 22.62 | 0.522 / 0.704 |
+| 6000 | 19.92 / 22.17 / **22.76** | 0.520 / 0.727 |
+| 8000 | 19.98 / 22.12 / 22.68 | 0.520 / 0.745 |
+
+Final train loss 0.24, s_g 0.79, s_a 1.14.
+
+Reference points on the same 12 eval frames, from `score_relit_prior.py` in the session scratchpad:
+
+| Input | PSNR |
+|---|---|
+| 1-spp input | 14.46 |
+| Noise runs 1–2 (best) | 20.19 |
+| Relit prior R, raw | **23.31** |
+| decode(encode(R)) | 23.30 |
+| decode(encode(GT)) (VAE ceiling) | 41.96 |
+
+- The relit source beats the noise runs by about 2.5 dB (22.7 vs 20.2) and plateaus by step 6000.
+- The model still ends **0.6 dB below R itself**: the flow makes the prior slightly worse instead of refining
+  it. The VAE costs nothing here (the round trip of R is 23.30 dB), so the loss is in the sampled flow.
+- More Euler steps help (2 → 8: +2.7 dB), but latent MSE rises with steps while PSNR rises too. Latent MSE
+  is not a reliable proxy across step counts on this measure.
+- Unlike the noise runs, the scales grow (s_a 1.14, s_g 0.79): with R as the start, the model leans on the
+  appearance buffers.
+- Reading: a refiner that loses to its own input is not yet useful. Plausible causes are the same local cuts as
+  before (256² crops, 64 prompt tokens). Next checks: evaluate from a later start (sigma < 1, a partial path
+  from R) to see whether a smaller correction keeps R's quality, and the 512² GPU run.
